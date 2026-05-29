@@ -5,7 +5,7 @@
       "name": "Debug (ST-LINK)",
       "type": "cppdbg",
       "request": "launch",
-      "program": "${workspaceFolder}/Appli/build/AWG_OSC_Appli.elf",
+      "program": "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
       "cwd": "${workspaceFolder}",
       "MIMode": "gdb",
       "miDebuggerPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
@@ -20,9 +20,9 @@
       "setupCommands": [
         { "text": "set remotetimeout 20" },
         { "text": "set mem inaccessible-by-default off" },
-        { "text": "monitor reset" },
+        { "text": "monitor reset halt" },
         { "text": "load" },
-        { "text": "monitor reset" }
+        { "text": "tbreak main" }
       ],
       "preLaunchTask": "Build Debug"
     },
@@ -30,7 +30,7 @@
       "name": "Attach (ST-LINK)",
       "type": "cppdbg",
       "request": "launch",
-      "program": "${workspaceFolder}/Appli/build/AWG_OSC_Appli.elf",
+      "program": "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
       "cwd": "${workspaceFolder}",
       "MIMode": "gdb",
       "miDebuggerPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",

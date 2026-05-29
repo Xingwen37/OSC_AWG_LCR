@@ -55,16 +55,69 @@
       }
     },
     {
-      "label": "Flash (ST-LINK)",
+      "label": "Run from RAM (Debug)",
+      "detail": "构建 Debug 版本并加载到内部 RAM 立即运行(Development boot 模式,免烧录)",
       "type": "shell",
       "command": "STM32_Programmer_CLI",
       "args": [
         "-c", "port=SWD", "mode=UR",
-        "-w", "${workspaceFolder}/Appli/build/AWG_OSC_Appli.elf",
-        "-v",
-        "-rst"
+        "-halt",
+        "-w", "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
+        "-g", "0x34000400"
       ],
+      "dependsOn": "Build Debug",
       "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"
+        }
+      }
+    },
+    {
+      "label": "Sign Release",
+      "detail": "ELF -> BIN -> 加 STM32N6 v2.3 header (ssbl, no-key, align)",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-Command",
+        "arm-none-eabi-objcopy -O binary Appli/build/Release/AWG_OSC_Appli.elf Appli/build/Release/AWG_OSC_Appli.bin; if ($LASTEXITCODE -ne 0) { exit 1 }; STM32_SigningTool_CLI -bin Appli/build/Release/AWG_OSC_Appli.bin -nk -t ssbl -hv 2.3 -align -o Appli/build/Release/AWG_OSC_Appli-trusted.bin"
+      ],
+      "dependsOn": "Build Release",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"
+        }
+      }
+    },
+    {
+      "label": "Flash Release (signed)",
+      "detail": "构建 Release + 加签名头 + 烧录到外部 Flash 0x70100000(Flash boot 持久化)",
+      "type": "shell",
+      "command": "STM32_Programmer_CLI",
+      "args": [
+        "-c", "port=SWD", "mode=UR",
+        "-el", "MX25UM25645G_ATK-CNN647B_ExtMemLoader.stldr",
+        "-w", "${workspaceFolder}/Appli/build/Release/AWG_OSC_Appli-trusted.bin", "0x70100000",
+        "-v"
+      ],
+      "dependsOn": "Sign Release",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
       "options": {
         "env": {
           "PATH": "D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"

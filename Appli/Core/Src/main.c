@@ -41,7 +41,21 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+/* Skip MX_XSPI1_Init() in Release builds only.
+ *
+ * Release (Flash boot via FSBL): FSBL already initializes XSPI1 (HyperRAM)
+ * before jumping to Appli. Re-init here corrupts the live interface and the
+ * HAL_XSPI poll loop hangs, wedging the chip and locking SWD.
+ *
+ * Debug (load-to-RAM via debugger): code is loaded straight to internal RAM
+ * with no FSBL stage, so XSPI1 is in reset default state and MX_XSPI1_Init()
+ * must run normally — both for HyperRAM access and to keep XSPIM state
+ * consistent with what other peripheral inits expect.
+ *
+ * The DEBUG macro is set by `$<$<CONFIG:Debug>:DEBUG>` in mx-generated.cmake. */
+#ifndef DEBUG
+#define MX_XSPI1_Init() ((void)0)
+#endif
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -120,6 +134,9 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+    /* LED1 (PE10) 闪烁测试 */
+    HAL_GPIO_TogglePin(GPIOG, GPIO_PIN_10);
+    HAL_Delay(100);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

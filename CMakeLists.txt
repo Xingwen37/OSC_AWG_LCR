@@ -17,6 +17,29 @@ set(CMAKE_PROJECT_NAME AWG_OSC)
 # Core project settings
 project(${CMAKE_PROJECT_NAME})
 
-# Include external project file
-include("mx-generated.cmake")
+# ----------------------------------------------------------------------------
+# Patch mx-generated.cmake at configure time so Debug/Release Appli builds
+# land in separate directories.
+#
+# Why: mx-generated.cmake (CubeMX-managed, "Do not modify") writes
+# BINARY_DIR = <root>/Appli/build with no build-type suffix. ExternalProject_Add
+# then refuses to reconfigure the Appli sub-project when CMAKE_BUILD_TYPE
+# changes — the previous build type's CMakeCache.txt sticks and you end up
+# linking with the wrong .ld script. Symptom: "Build Release" produces a
+# Debug-style ELF (entry point in 0x34xxxxxx RAM instead of 0x70xxxxxx flash).
+#
+# Trick: read the generated file, string-replace the path, write the patched
+# copy into the build dir, and include that. Survives CubeMX regeneration
+# because we never touch the original file.
+# ----------------------------------------------------------------------------
+file(READ "${CMAKE_SOURCE_DIR}/mx-generated.cmake" _mx_content)
+string(REPLACE
+    "/Appli/build"
+    "/Appli/build/${CMAKE_BUILD_TYPE}"
+    _mx_content "${_mx_content}")
+set(_mx_patched "${CMAKE_BINARY_DIR}/mx-generated-patched.cmake")
+file(WRITE "${_mx_patched}" "${_mx_content}")
+
+# Include patched external project file
+include("${_mx_patched}")
 

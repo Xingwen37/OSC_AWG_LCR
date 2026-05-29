@@ -18,6 +18,10 @@ build/
 *.hex
 *.srec
 
+# Vendor-supplied FSBL image must be tracked — it's the Flash boot first-stage
+# bootloader the chip needs at sector 0 of XSPI2 flash, and we don't rebuild it.
+!fsbl.hex
+
 # CMake leftovers (in case CMake is ever run in-tree)
 CMakeCache.txt
 CMakeFiles/
