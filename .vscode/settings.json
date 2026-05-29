@@ -1,0 +1,13 @@
+{
+  // Pin the toolchain to STM32CubeCLT 1.21.0 so VS Code's CMake Tools does not
+  // pick up a stray cmake/ninja from PATH (e.g. the LVGL portable cmake 4.0.1).
+  "cmake.cmakePath": "D:/ST/STM32CubeCLT_1.21.0/CMake/bin/cmake.exe",
+  "cmake.generator": "Ninja",
+  "cmake.configureSettings": {
+    "CMAKE_MAKE_PROGRAM": "D:/ST/STM32CubeCLT_1.21.0/Ninja/bin/ninja.exe"
+  },
+  // Ensure the arm-none-eabi toolchain is resolvable for configure/build.
+  "cmake.environment": {
+    "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;D:/ST/STM32CubeCLT_1.21.0/Ninja/bin;D:/ST/STM32CubeCLT_1.21.0/CMake/bin;D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"
+  }
+}
