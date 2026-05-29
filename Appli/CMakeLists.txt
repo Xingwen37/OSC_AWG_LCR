@@ -26,7 +26,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 set(STM32_MCU_FLAGS  "-mcpu=cortex-m55 -mfpu=fpv5-d16 -mfloat-abi=hard -mcmse " )
 
 #Linker options
-set(STM32_LINKER_SCRIPT STM32N647XX_LRUN.ld)
+# Debug:   Load-and-Run from internal RAM, data in external XSPI1 RAM
+# Release: Code in external XSPI2 flash, data in external XSPI1 RAM
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    set(STM32_LINKER_SCRIPT STM32N647XX_ROMxspi2_RAMxspi1.ld)
+else()
+    set(STM32_LINKER_SCRIPT STM32N647XX_LRUN_RAMxspi1.ld)
+endif()
 set(STM32_LINKER_OPTION  )
 
 # Set the project name

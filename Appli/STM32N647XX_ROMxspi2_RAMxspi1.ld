@@ -44,13 +44,6 @@ MEMORY
   RAM    (xrw)    : ORIGIN = 0x34000000,   LENGTH = 2048K
   EXTRAM (rw)     : ORIGIN = 0x90000000,   LENGTH = 32M  
 }
-/* External RAM */
-.EXTRAM (NOLOAD):
-{
-  . = ALIGN(8);
-  *(.EXTRAM)
-  . = ALIGN(8);
-} >EXTRAM
 /* Highest address of the user mode stack */
 _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 _sstack = _estack - _Min_Stack_Size;
@@ -254,6 +247,14 @@ SECTIONS
     libm.a:* ( * )
     libgcc.a:* ( * )
   }
+
+  /* External RAM section */
+  .EXTRAM (NOLOAD) :
+  {
+    . = ALIGN(8);
+    *(.EXTRAM)
+    . = ALIGN(8);
+  } >EXTRAM
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }

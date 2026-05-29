@@ -41,14 +41,6 @@ MEMORY
   RAM    (xrw)    : ORIGIN = 0x34000400,   LENGTH = 2047K
   EXTRAM (rw)     : ORIGIN = 0x90000000,   LENGTH = 32M
 }
-/* External RAM */
-.EXTRAM (NOLOAD):
-{
-  . = ALIGN(8);
-  *(.EXTRAM)
-  . = ALIGN(8);
-} >EXTRAM
-
 /* Highest address of the user mode stack */
 _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 _sstack = _estack - _Min_Stack_Size;
@@ -65,7 +57,7 @@ SECTIONS
     . = ALIGN(4);
     KEEP(*(.isr_vector)) /* Startup code */
     . = ALIGN(4);
-  } >ROM
+  } >RAM
 
   /* The program code and other data into "RAM" Ram type memory */
   .text :
@@ -84,7 +76,7 @@ SECTIONS
 
     . = ALIGN(4);
     _etext = .;        /* define a global symbols at end of code */
-  } >ROM
+  } >RAM
 
   /* Constant data into "RAM" Ram type memory */
   .rodata :
@@ -93,13 +85,13 @@ SECTIONS
     *(.rodata)         /* .rodata sections (constants, strings, etc.) */
     *(.rodata*)        /* .rodata* sections (constants, strings, etc.) */
     . = ALIGN(4);
-  } >ROM
+  } >RAM
 
   .ARM.extab   : {
     . = ALIGN(4);
     *(.ARM.extab* .gnu.linkonce.armextab.*)
     . = ALIGN(4);
-  } >ROM
+  } >RAM
 
   .ARM : {
     . = ALIGN(4);
@@ -107,7 +99,7 @@ SECTIONS
     *(.ARM.exidx*)
     __exidx_end = .;
     . = ALIGN(4);
-  } >ROM
+  } >RAM
 
   .preinit_array     :
   {
@@ -116,7 +108,7 @@ SECTIONS
     KEEP (*(.preinit_array*))
     PROVIDE_HIDDEN (__preinit_array_end = .);
     . = ALIGN(4);
-  } >ROM
+  } >RAM
 
   .init_array :
   {
@@ -126,7 +118,7 @@ SECTIONS
     KEEP (*(.init_array*))
     PROVIDE_HIDDEN (__init_array_end = .);
     . = ALIGN(4);
-  } >ROM
+  } >RAM
 
   .fini_array :
   {
@@ -136,7 +128,7 @@ SECTIONS
     KEEP (*(.fini_array*))
     PROVIDE_HIDDEN (__fini_array_end = .);
     . = ALIGN(4);
-  } >ROM
+  } >RAM
 
   /* Used by the startup to initialize data */
   .gnu.sgstubs ALIGN(32) :
@@ -145,7 +137,7 @@ SECTIONS
     *(.gnu.sgstubs*)   /* Secure Gateway stubs */
     . = ALIGN(32);
     FILL(0x00);
-  } >ROM
+  } >RAM
   _eNSCVeneer = .;
 
   /* Uninitialized data section into "RAM" Ram type memory */
@@ -161,7 +153,7 @@ SECTIONS
 
     . = ALIGN(4);
 
-  } >RAM AT> ROM
+  } >RAM
 
   /* Initialized TLS data section */
   .tdata : ALIGN(4)
@@ -171,7 +163,7 @@ SECTIONS
     _edata = .;        /* define a global symbol at data end */
     PROVIDE(__data_end = .);
     PROVIDE(__tdata_end = .);
-  } >RAM AT> ROM
+  } >RAM
 
   PROVIDE( __tdata_start = ADDR(.tdata) );
   PROVIDE( __tdata_size = __tdata_end - __tdata_start );
@@ -255,6 +247,14 @@ SECTIONS
     libm.a:* ( * )
     libgcc.a:* ( * )
   }
+
+  /* External RAM section */
+  .EXTRAM (NOLOAD) :
+  {
+    . = ALIGN(8);
+    *(.EXTRAM)
+    . = ALIGN(8);
+  } >EXTRAM
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }
