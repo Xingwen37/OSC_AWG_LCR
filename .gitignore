@@ -37,6 +37,8 @@ compile_commands.json
 # the CubeCLT toolchain for this project.
 .vscode/*
 !.vscode/settings.json
+!.vscode/launch.json
+!.vscode/tasks.json
 
 # STM32CubeIDE
 .cproject

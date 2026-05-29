@@ -1,0 +1,75 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Debug",
+      "type": "shell",
+      "command": "cmake",
+      "args": ["--build", "--preset", "Debug"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$gcc"],
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;D:/ST/STM32CubeCLT_1.21.0/Ninja/bin;D:/ST/STM32CubeCLT_1.21.0/CMake/bin;${env:PATH}"
+        }
+      }
+    },
+    {
+      "label": "Build Release",
+      "type": "shell",
+      "command": "cmake",
+      "args": ["--build", "--preset", "Release"],
+      "group": "build",
+      "problemMatcher": ["$gcc"],
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;D:/ST/STM32CubeCLT_1.21.0/Ninja/bin;D:/ST/STM32CubeCLT_1.21.0/CMake/bin;${env:PATH}"
+        }
+      }
+    },
+    {
+      "label": "Configure Debug",
+      "type": "shell",
+      "command": "cmake",
+      "args": ["--preset", "Debug"],
+      "problemMatcher": [],
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;D:/ST/STM32CubeCLT_1.21.0/Ninja/bin;D:/ST/STM32CubeCLT_1.21.0/CMake/bin;${env:PATH}"
+        }
+      }
+    },
+    {
+      "label": "Clean",
+      "type": "shell",
+      "command": "cmake",
+      "args": ["--build", "--preset", "Debug", "--target", "clean"],
+      "problemMatcher": [],
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;D:/ST/STM32CubeCLT_1.21.0/Ninja/bin;D:/ST/STM32CubeCLT_1.21.0/CMake/bin;${env:PATH}"
+        }
+      }
+    },
+    {
+      "label": "Flash (ST-LINK)",
+      "type": "shell",
+      "command": "STM32_Programmer_CLI",
+      "args": [
+        "-c", "port=SWD", "mode=UR",
+        "-w", "${workspaceFolder}/Appli/build/AWG_OSC_Appli.elf",
+        "-v",
+        "-rst"
+      ],
+      "problemMatcher": [],
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"
+        }
+      }
+    }
+  ]
+}

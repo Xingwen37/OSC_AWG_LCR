@@ -1,0 +1,51 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug (ST-LINK)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/Appli/build/AWG_OSC_Appli.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+      "miDebuggerServerAddress": "localhost:61234",
+      "debugServerPath": "D:/ST/STM32CubeCLT_1.21.0/STLink-gdb-server/bin/ST-LINK_gdbserver.exe",
+      "debugServerArgs": "-p 61234 -l 1 -d -z 61235 -s -cp D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin --halt",
+      "serverStarted": "Waiting for connection",
+      "filterStderr": true,
+      "filterStdout": false,
+      "stopAtEntry": true,
+      "svdPath": "D:/ST/STM32CubeCLT_1.21.0/STMicroelectronics_CMSIS_SVD/STM32N647.svd",
+      "setupCommands": [
+        { "text": "set remotetimeout 20" },
+        { "text": "set mem inaccessible-by-default off" },
+        { "text": "monitor reset" },
+        { "text": "load" },
+        { "text": "monitor reset" }
+      ],
+      "preLaunchTask": "Build Debug"
+    },
+    {
+      "name": "Attach (ST-LINK)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/Appli/build/AWG_OSC_Appli.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+      "miDebuggerServerAddress": "localhost:61234",
+      "debugServerPath": "D:/ST/STM32CubeCLT_1.21.0/STLink-gdb-server/bin/ST-LINK_gdbserver.exe",
+      "debugServerArgs": "-p 61234 -l 1 -d -z 61235 -cp D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin",
+      "serverStarted": "Waiting for connection",
+      "filterStderr": true,
+      "filterStdout": false,
+      "stopAtEntry": false,
+      "svdPath": "D:/ST/STM32CubeCLT_1.21.0/STMicroelectronics_CMSIS_SVD/STM32N647.svd",
+      "setupCommands": [
+        { "text": "set remotetimeout 20" },
+        { "text": "set mem inaccessible-by-default off" }
+      ]
+    }
+  ]
+}
