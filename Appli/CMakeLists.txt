@@ -101,14 +101,40 @@ list(FILTER BSP_SOURCES EXCLUDE REGEX "/lcd_ex\\.c$")
 list(FILTER BSP_SOURCES EXCLUDE REGEX "/norflash_by25fq128el\\.c$")
 list(FILTER BSP_SOURCES EXCLUDE REGEX "/extmem_user_driver\\.c$")
 
+# LVGL — trimmed v9.0 release at <root>/LVGL/lvgl/, configured via
+# <root>/LVGL/lv_conf.h. Two include paths are needed:
+#   - LVGL/               : User_UI uses `#include "lvgl/lvgl.h"` and LVGL's
+#                           lv_conf_internal.h finds lv_conf.h via __has_include().
+#   - LVGL/lvgl/          : LVGL's own font files do bare `#include "lvgl.h"`.
+#
+# Glob recursively under src/. Per-feature .c files are guarded internally with
+# `#if LV_USE_*` so disabled subsystems compile to empty translation units —
+# safe even though we trimmed unused subdirs from src/drivers, src/draw,
+# src/libs, src/others. CONFIGURE_DEPENDS lets Ninja pick up new .c files
+# (e.g. user-added fonts) without re-running cmake manually.
+set(LVGL_ROOT  "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL/lvgl")
+set(LVGL_CONF  "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL")
+file(GLOB_RECURSE LVGL_SOURCES CONFIGURE_DEPENDS "${LVGL_ROOT}/src/*.c")
+
+# LVGL porting layer — adapts LVGL to this board's LTDC + HyperRAM framebuffer.
+# Held separate from BSP so BSP stays GUI-framework-agnostic, and from User_UI
+# so application code doesn't depend on LVGL internals beyond lvgl/lvgl.h.
+set(LVGL_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL/lvgl_port")
+file(GLOB LVGL_PORT_SOURCES CONFIGURE_DEPENDS "${LVGL_PORT_DIR}/*.c")
+
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${BSP_INCLUDE_DIRS}
+    ${LVGL_CONF}
+    ${LVGL_ROOT}
+    ${LVGL_PORT_DIR}
 )
 
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${BSP_SOURCES}
+    ${LVGL_SOURCES}
+    ${LVGL_PORT_SOURCES}
 )
 
 # Link directories setup
