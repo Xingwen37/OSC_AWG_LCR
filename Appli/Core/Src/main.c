@@ -35,11 +35,12 @@
 #include "hyperram.h"
 #include "sys.h"
 #include <stdio.h>
+#include <string.h>
 
 #include "lv_port_disp.h"
-#include "lv_port_tick.h"
-#include "lvgl/lvgl.h"
-#include "core/ui_kernel.h"
+#include "lv_port_indev.h"
+#include "lvgl.h"
+#include "ui_app.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -104,6 +105,21 @@ int main(void)
   /* Enable I-Cache---------------------------------------------------------*/
   SCB_EnableICache();
 
+  /* Configure MPU before enabling D-Cache (Debug path only).
+   *
+   * Release: FSBL has already configured MPU + caches. Re-doing it here
+   * could collide.
+   *
+   * Debug: M55 default attribute map marks 0x80000000-0xDFFFFFFF — i.e.
+   * including HyperRAM at 0x90000000 — as Normal Cacheable Write-Back.
+   * That means CPU writes to the LTDC framebuffer go into D-cache and
+   * never reach HyperRAM until a clean; LTDC scans HyperRAM via AXI and
+   * sees stale data → screen stays blank/white. Mark the HyperRAM region
+   * Non-Cacheable so CPU writes go straight through to physical memory. */
+#ifdef DEBUG
+  sys_mpu_config_debug();
+#endif
+
   /* Enable D-Cache---------------------------------------------------------*/
   SCB_EnableDCache();
 
@@ -163,51 +179,92 @@ int main(void)
   {
     Error_Handler();
   }
+
+  /* Zero-initialize the entire .EXTRAM region in HyperRAM.
+   * TLSF allocator and other data structures assume clean memory;
+   * random data in HyperRAM causes corruption and HardFaults.
+   * Use linker symbols to get the actual region bounds. */
+  extern uint8_t _sextram[], _eextram[];
+  memset(_sextram, 0, (size_t)(_eextram - _sextram));
 #endif
 
   rgblcd_init();  /* 初始化RGB LCD（内部已清屏为白色） */
-  rgblcd_clear(BLUE);
-  //   char lcd_id[16];
-  // sprintf(lcd_id, "LCD ID: %04X", rgblcddev.id);
-  // rgblcd_show_string(10, 10, 200, 32, 16, lcd_id, RED);
+  /* Note: Don't call rgblcd_clear() here - LVGL will manage the framebuffer */
 
   /* LVGL bring-up. Order matters:
-   *   - rgblcd_init() above set rgblcddev.pwidth/pheight from the panel ID
-   *     and parked LTDC scanning g_ltdc_lcd_framebuf — lv_port_disp_init
-   *     reads those values and reuses that buffer as one of two double
-   *     buffers.
+   *   - rgblcd_init() above set up LTDC scanning the framebuffer at
+   *     g_ltdc_lcd_framebuf; lv_port_disp.c (LVGL examples/porting) renders
+   *     into a small partial buffer and copies via rgblcd_color_fill().
    *   - lv_init() must run before any other LVGL API.
-   *   - lv_port_tick_init() registers HAL_GetTick as LVGL's ms tick source.
+   *   - HAL_TIM_Base_Start_IT(&htim3) starts the 1 kHz tick IRQ; the TIM3
+   *     period-elapsed callback in stm32n6xx_it.c calls lv_tick_inc(1).
+   *   - lv_port_indev_init() inits Alientek touch (tp_init) and registers
+   *     a pointer-type input device.
    * After this block, the main loop pumps lv_timer_handler(). */
   lv_init();
-  lv_port_tick_init();
+  HAL_TIM_Base_Start_IT(&htim3);
   lv_port_disp_init();
+  lv_port_indev_init();
 
-  /* DIAGNOSTIC: PE10 high after all LVGL init returned. Lets us tell whether
-   * we made it past init or hung in lv_init / lv_display_create. Remove once
-   * bring-up is confirmed working. */
-  HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_SET);
+  /* Initialize User_UI — creates all views/models and binds presenter event
+   * handlers (OSC waveform/toolbars, AWG signal generator, DWM multimeter,
+   * sidebar navigation, modal dialogs). */
 
-  /* Initialize User_UI — creates all UI modules (OSC/AWG/DWM views, models,
-   * presenters) and binds event handlers. */
-  ui_kernel_init();
+  ui_app_init();
+
+  /* Minimal LVGL "Hello" sanity check — bypasses User_UI entirely.
+   * Verifies lv_init / display port / font / label render path on their own.
+   * If this shows on screen, LVGL bring-up is good and any later HardFault
+   * lives in User_UI; if this also faults, the problem is below User_UI. */
+  // {
+  //   lv_obj_t *scr = lv_screen_active();
+  //   lv_obj_set_style_bg_color(scr, lv_color_hex(0x000010), LV_PART_MAIN);
+
+  //   lv_obj_t *label = lv_label_create(scr);
+  //   lv_label_set_text(label, "Hello LVGL!");
+  //   lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
+  //   lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
+  //   lv_obj_center(label);
+  // }
+
+    //  lv_obj_t *scr = lv_screen_active();
+    //  lv_obj_set_style_bg_color(scr, lv_color_hex(0x000010), LV_PART_MAIN);
+
+    //   lv_obj_t * btn = lv_label_create(scr);
+    // lv_obj_set_size(btn, 30, 60);
+    // lv_obj_set_style_bg_color(btn, lv_color_hex(UI_COLOR_BG_PANEL), 0);
+    // lv_obj_set_style_border_color(btn, lv_color_hex(UI_COLOR_BTN_DIM), 0);
+    // lv_obj_set_style_border_width(btn, 2, 0);
+    // lv_obj_set_style_radius(btn, 2, 0);
+    // lv_obj_set_style_text_color(btn, lv_color_hex(UI_OSC_COLOR_CH1), 0);
+    // lv_obj_set_style_pad_all(btn, 5, 0);
+    // lv_obj_align(btn, LV_ALIGN_TOP_MID, 0, 0);
+    // lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+
+    // 创建按钮标签
+    // lv_obj_t * btn_label = lv_label_create(btn);
+    // lv_label_set_text(btn_label, label);
+    // lv_obj_center(btn_label);
+    // lv_obj_set_style_transform_rotation(btn_label, 900, 0);
+    // lv_obj_align(btn_label, LV_ALIGN_LEFT_MID, 15, -20);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  uint32_t led_last_toggle = HAL_GetTick();
+  // uint32_t led_last_toggle = HAL_GetTick();
   while (1)
   {
-    /* Pump LVGL timers and run User_UI module updates. */
+    /* Pump LVGL timers so the display actually renders. */
     lv_timer_handler();
-    ui_kernel_tick();
+    //HAL_Delay(5);
+    //ui_app_update();
 
     /* PG10 = LED0 — 5 Hz blink as a "chip is alive" indicator. */
-    uint32_t now = HAL_GetTick();
-    if (now - led_last_toggle >= 200u) {
-      HAL_GPIO_TogglePin(GPIOG, GPIO_PIN_10);
-      led_last_toggle = now;
-    }
+    // uint32_t now = HAL_GetTick();
+    // if (now - led_last_toggle >= 200u) {
+    //   HAL_GPIO_TogglePin(GPIOG, GPIO_PIN_10);
+    //   led_last_toggle = now;
+    // }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -353,6 +410,18 @@ void PeriphCommonClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+/* LVGL assertion failure hook — wired via LV_ASSERT_HANDLER in lv_conf.h.
+ *
+ * On failure: trigger a software breakpoint so the debugger stops here. From
+ * the backtrace you'll see which LV_ASSERT macro fired and on which object.
+ * If no debugger is attached, BKPT escalates to HardFault and we fall into
+ * the while(1) below — same end state as the default `while(1);` handler. */
+void lv_assert_failed(void)
+{
+    __asm volatile("bkpt #0");
+    while (1) { }
+}
 
 /* USER CODE END 4 */
 

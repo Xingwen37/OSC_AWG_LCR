@@ -25,6 +25,7 @@
 
 /* 函数声明 */
 void sys_clock_config_debug(void);  /* 配置系统时钟 */
+void sys_mpu_config_debug(void);    /* 配置 MPU（Debug 路径用 — Release 由 FSBL 配） */
 void sys_delay_us(uint32_t us);     /* 微秒级延时 */
 
 #endif

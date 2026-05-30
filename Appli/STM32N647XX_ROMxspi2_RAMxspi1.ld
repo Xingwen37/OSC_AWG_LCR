@@ -44,7 +44,7 @@ MEMORY
 {
   ROM    (xrw)    : ORIGIN = 0x70100400,   LENGTH = 31743K
   RAM    (xrw)    : ORIGIN = 0x34000000,   LENGTH = 2048K
-  EXTRAM (rw)     : ORIGIN = 0x90000000,   LENGTH = 32M  
+  EXTRAM (rw)     : ORIGIN = 0x90000000,   LENGTH = 16M
 }
 /* Highest address of the user mode stack */
 _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
@@ -264,8 +264,20 @@ SECTIONS
   .EXTRAM (NOLOAD) :
   {
     . = ALIGN(8);
+    _sextram = .;
     *(.EXTRAM)
     . = ALIGN(8);
+    _eextram = .;
+
+    /* LVGL heap — eats whatever is left in EXTRAM after the static
+     * .EXTRAM contents (LTDC framebuffer + LVGL display buffers). The
+     * CUSTOM allocator (BSP/SYS/lvgl_heap.c) reads these symbols at
+     * lv_mem_init time and hands the range to lv_tlsf_create_with_pool.
+     * Avoids the BUILTIN-mode requirement to declare LV_MEM_SIZE up
+     * front and the static work_mem_int[] cap that came with it. */
+    _lvgl_heap_start = .;
+    . = ORIGIN(EXTRAM) + LENGTH(EXTRAM);
+    _lvgl_heap_end = .;
   } >EXTRAM
 
   .ARM.attributes 0 : { *(.ARM.attributes) }

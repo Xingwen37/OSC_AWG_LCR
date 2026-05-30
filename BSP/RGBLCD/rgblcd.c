@@ -168,7 +168,7 @@ void rgblcd_init(void)
     HAL_LTDC_ConfigLayer(&hltdc, &ltdc_layer_cfg_struct, 0);
     HAL_LTDC_SetAddress(&hltdc, (uint32_t)g_ltdc_lcd_framebuf, 0);
 
-    rgblcd_display_dir(0);
+    rgblcd_display_dir(1);
     rgblcd_clear(0xFFFF);
     RGBLCD_BL(1);
 }
