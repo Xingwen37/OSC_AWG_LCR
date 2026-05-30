@@ -66,3 +66,12 @@ Desktop.ini
 # ---- Local toolchain bundles (xPack OpenOCD, etc.) ----
 # Downloaded into tools/ for local debug; not part of the source tree.
 tools/
+
+lvgl-release-v9.0/
+
+# ---- Stale LVGL copies (build uses lvgl-release-v9.0/ + LVGL/lv_conf.h only) ----
+# LVGL/lv_conf.h is the only tracked file under LVGL/ the build consumes; these
+# relocated source/port trees are local leftovers, not referenced by CMake.
+LVGL/src/
+LVGL/port/
+LVGL/lvgl.h

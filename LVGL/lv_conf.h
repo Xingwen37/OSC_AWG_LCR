@@ -22,19 +22,42 @@
    STDLIB WRAPPER SETTINGS
  *=========================*/
 
-#define LV_USE_STDLIB_MALLOC    LV_STDLIB_BUILTIN
+/* CUSTOM mode — lv_malloc_core / lv_free_core / lv_realloc_core /
+ * lv_mem_init / lv_mem_deinit / lv_mem_monitor_core / lv_mem_test_core
+ * are implemented in BSP/SYS/lvgl_heap.c. The TLSF pool there fills the
+ * tail of .EXTRAM (delimited by linker symbols _lvgl_heap_start /
+ * _lvgl_heap_end), so we don't need LV_MEM_SIZE here.
+ *
+ * lv_tlsf.c is gated `#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN`, so
+ * its functions would normally be compiled out. We still want to reuse the
+ * TLSF allocator from lvgl_heap.c, so the Appli CMakeLists.txt overrides
+ * LV_USE_STDLIB_MALLOC for that one source file via a per-file -D. The
+ * #ifndef wrapper here is what lets the override survive — without it,
+ * this lv_conf.h #define would clobber the command-line value. */
+#ifndef LV_USE_STDLIB_MALLOC
+    #define LV_USE_STDLIB_MALLOC    LV_STDLIB_CUSTOM
+#endif
 #define LV_USE_STDLIB_STRING    LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF   LV_STDLIB_BUILTIN
 
-#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
-    /* 4 MiB heap — picked because a single full-screen 800x480 RGB565 simple
-     * layer is ~768 KiB; ~5x that gives headroom for transformed layers, the
-     * image header cache, and future widget additions. The pool itself is
-     * placed in HyperRAM via LV_ATTRIBUTE_LARGE_RAM_ARRAY below, so this does
-     * not eat internal SRAM. */
-    #define LV_MEM_SIZE (4 * 1024 * 1024U)
+/* TLSF FL bitmap upper bound. Used by lv_tlsf.c (compiled in BUILTIN-override
+ * mode for that single TU) at compile time as `FL_INDEX_MAX = log2(LV_MEM_SIZE
+ * + LV_MEM_POOL_EXPAND_SIZE)` — i.e. it determines the largest block the TLSF
+ * free-list can index. NO static array is allocated for this size: in CUSTOM
+ * mode the BUILTIN gate `#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN` in
+ * lv_mem_core_builtin.c is false, so work_mem_int[LV_MEM_SIZE] is not emitted.
+ * Set to 16 MiB so any pool we feed (currently ~11.85 MiB from .EXTRAM tail)
+ * fits inside the indexed range. */
+#define LV_MEM_SIZE             (16 * 1024 * 1024U)
+#define LV_MEM_POOL_EXPAND_SIZE 0
 
-    #define LV_MEM_POOL_EXPAND_SIZE 0
+#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
+    /* Stale BUILTIN-mode block — kept compile-safe but unused now that we
+     * run in CUSTOM mode (see allocator wiring at the top of this section).
+     * lv_tlsf.c still gets compiled with a per-file -DLV_USE_STDLIB_MALLOC=
+     * LV_STDLIB_BUILTIN, but it picks up LV_MEM_SIZE from the unconditional
+     * #define above this block (16 MiB), not from here. lv_mem_core_builtin.c
+     * stays gated out, so work_mem_int[] is never emitted. */
     #define LV_MEM_ADR 0
     #if LV_MEM_ADR == 0
         #undef LV_MEM_POOL_INCLUDE
@@ -106,11 +129,15 @@
 #define LV_USE_ASSERT_NULL          1
 #define LV_USE_ASSERT_MALLOC        1
 #define LV_USE_ASSERT_STYLE         0
-#define LV_USE_ASSERT_MEM_INTEGRITY 0
-#define LV_USE_ASSERT_OBJ           0
+#define LV_USE_ASSERT_MEM_INTEGRITY 1
+#define LV_USE_ASSERT_OBJ           1
 
-#define LV_ASSERT_HANDLER_INCLUDE <stdint.h>
-#define LV_ASSERT_HANDLER while(1);
+/* Custom assert handler — calls lv_assert_failed() in main.c which captures
+ * file/line and triggers a software breakpoint so the debugger stops there.
+ * Without this, LV_ASSERT silently spins in `while(1);` and we lose context. */
+#define LV_ASSERT_HANDLER_INCLUDE "main.h"
+extern void lv_assert_failed(void);
+#define LV_ASSERT_HANDLER  lv_assert_failed();
 
 /*-------------
  * Debug

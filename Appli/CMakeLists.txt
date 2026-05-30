@@ -51,7 +51,11 @@ set(CMAKE_CXX_COMPILER_FORCED "true")
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user defined symbols
+    # LVGL examples/porting/* (and LVGL's own internals) default to
+    # `#include "lvgl/lvgl.h"`. We put lvgl-release-v9.0/ directly on the
+    # include path, so `lvgl.h` resolves bare but `lvgl/lvgl.h` does not.
+    # This define flips those headers to the bare-include branch.
+    LV_LVGL_H_INCLUDE_SIMPLE
 )
 
 # Enable CMake support for ASM and C languages
@@ -76,6 +80,8 @@ set(BSP_MODULES
     HyperRAM
     NORFlash
     RGBLCD
+    TOUCH
+    EEPROM
 )
 
 set(BSP_SOURCES "")
@@ -101,30 +107,58 @@ list(FILTER BSP_SOURCES EXCLUDE REGEX "/lcd_ex\\.c$")
 list(FILTER BSP_SOURCES EXCLUDE REGEX "/norflash_by25fq128el\\.c$")
 list(FILTER BSP_SOURCES EXCLUDE REGEX "/extmem_user_driver\\.c$")
 
-# LVGL — trimmed v9.0 release at <root>/LVGL/lvgl/, configured via
+# LVGL — full v9.0 release at <root>/lvgl-release-v9.0/, configured via
 # <root>/LVGL/lv_conf.h. Two include paths are needed:
-#   - LVGL/               : User_UI uses `#include "lvgl/lvgl.h"` and LVGL's
-#                           lv_conf_internal.h finds lv_conf.h via __has_include().
-#   - LVGL/lvgl/          : LVGL's own font files do bare `#include "lvgl.h"`.
-#
-# Glob recursively under src/. Per-feature .c files are guarded internally with
-# `#if LV_USE_*` so disabled subsystems compile to empty translation units —
-# safe even though we trimmed unused subdirs from src/drivers, src/draw,
-# src/libs, src/others. CONFIGURE_DEPENDS lets Ninja pick up new .c files
-# (e.g. user-added fonts) without re-running cmake manually.
-set(LVGL_ROOT  "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL/lvgl")
+#   - LVGL/                : carries our project-specific lv_conf.h, which
+#                            LVGL's lv_conf_internal.h finds via __has_include().
+#   - lvgl-release-v9.0/   : User_UI does bare `#include "lvgl.h"`, and LVGL's
+#                            own font files do the same.
+set(LVGL_ROOT  "${CMAKE_CURRENT_SOURCE_DIR}/../lvgl-release-v9.0")
 set(LVGL_CONF  "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL")
 file(GLOB_RECURSE LVGL_SOURCES CONFIGURE_DEPENDS "${LVGL_ROOT}/src/*.c")
 
-# LVGL porting layer — adapts LVGL to this board's LTDC + HyperRAM framebuffer.
-# Held separate from BSP so BSP stays GUI-framework-agnostic, and from User_UI
-# so application code doesn't depend on LVGL internals beyond lvgl/lvgl.h.
-set(LVGL_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL/lvgl_port")
+# Exclude platform drivers and GPU backends we don't use. Their headers are
+# guarded by #if LV_USE_*, but their .c files reference OS headers (SDL.h,
+# X11/Xlib.h, windows.h, fcntl.h on POSIX, etc.) that don't exist in our
+# bare-metal toolchain. Disabling LV_USE_* in lv_conf.h is not enough —
+# the compiler still parses includes before evaluating #if guards.
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/libs/thorvg/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/others/vg_lite_tvg/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/drivers/sdl/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/drivers/x11/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/drivers/windows/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/drivers/nuttx/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/drivers/evdev/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/drivers/display/drm/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/drivers/display/fb/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/drivers/display/tft_espi/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/draw/nxp/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/draw/renesas/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/draw/sdl/")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX "/draw/vg_lite/")
+
+# lv_tlsf.c is gated by `#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN`. We
+# run in CUSTOM mode (BSP/SYS/lvgl_heap.c provides the LVGL allocator) but
+# still reuse LVGL's TLSF as the underlying free-list. Override the gate for
+# this one translation unit so the tlsf functions are emitted regardless.
+set_source_files_properties(
+    "${LVGL_ROOT}/src/stdlib/builtin/lv_tlsf.c"
+    PROPERTIES COMPILE_DEFINITIONS "LV_USE_STDLIB_MALLOC=LV_STDLIB_BUILTIN"
+)
+
+# LVGL porting layer — using LVGL's own examples/porting templates as the
+# project's port. lv_port_disp.c / lv_port_indev.c there have been customized
+# in-place to call rgblcd_color_fill() and Alientek tp_dev. lv_port_fs.c is
+# `#if 0`'d, so safe to compile alongside.
+#
+# LVGL has no tick template; tick is wired in stm32n6xx_it.c (TIM3 period
+# callback → lv_tick_inc(1)) and TIM3 is started in main.c.
+set(LVGL_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../lvgl-release-v9.0/examples/porting")
 file(GLOB LVGL_PORT_SOURCES CONFIGURE_DEPENDS "${LVGL_PORT_DIR}/*.c")
 
-# User_UI — application GUI layer (MVP architecture).
-# Modules register themselves via UI_MODULE_REGISTER into the "ui_modules"
-# linker section; ui_kernel iterates that section at runtime.
+# User_UI — application GUI layer (MVP architecture). Entry points are
+# ui_app_init() / ui_app_update() in ui_app.c, which call into the
+# presenter_all_modules_* fan-out in presenters/presenter_global.c.
 set(USER_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../User_UI")
 file(GLOB_RECURSE USER_UI_SOURCES CONFIGURE_DEPENDS "${USER_UI_DIR}/*.c")
 
