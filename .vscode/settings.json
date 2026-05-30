@@ -9,5 +9,6 @@
   // Ensure the arm-none-eabi toolchain is resolvable for configure/build.
   "cmake.environment": {
     "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;D:/ST/STM32CubeCLT_1.21.0/Ninja/bin;D:/ST/STM32CubeCLT_1.21.0/CMake/bin;D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"
-  }
+  },
+  "cortex-debug.variableUseNaturalFormat": true
 }

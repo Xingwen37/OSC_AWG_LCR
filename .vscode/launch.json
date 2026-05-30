@@ -2,50 +2,56 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Debug (ST-LINK)",
-      "type": "cppdbg",
-      "request": "launch",
-      "program": "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
+      "name": "Debug (OpenOCD)",
       "cwd": "${workspaceFolder}",
-      "MIMode": "gdb",
-      "miDebuggerPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
-      "miDebuggerServerAddress": "localhost:61234",
-      "debugServerPath": "D:/ST/STM32CubeCLT_1.21.0/STLink-gdb-server/bin/ST-LINK_gdbserver.exe",
-      "debugServerArgs": "-p 61234 -l 1 -d -z 61235 -s -cp D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin --halt",
-      "serverStarted": "Waiting for connection",
-      "filterStderr": true,
-      "filterStdout": false,
-      "stopAtEntry": true,
-      "svdPath": "D:/ST/STM32CubeCLT_1.21.0/STMicroelectronics_CMSIS_SVD/STM32N647.svd",
-      "setupCommands": [
-        { "text": "set remotetimeout 20" },
-        { "text": "set mem inaccessible-by-default off" },
-        { "text": "monitor reset halt" },
-        { "text": "load" },
-        { "text": "tbreak main" }
+      "executable": "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
+      "request": "launch",
+      "type": "cortex-debug",
+      "servertype": "openocd",
+      "serverpath": "${workspaceFolder}/tools/xpack-openocd-0.12.0-7/bin/openocd.exe",
+      "configFiles": [
+        "interface/stlink.cfg",
+        "target/stm32n6x.cfg"
       ],
+      "overrideLaunchCommands": [
+        "monitor reset halt",
+        "monitor gdb_breakpoint_override hard",
+        "monitor mww 0xE0002000 0x00000002",
+        "monitor mww 0xE0002008 0",
+        "monitor mww 0xE000200c 0",
+        "monitor mww 0xE0002010 0",
+        "monitor mww 0xE0002014 0",
+        "monitor mww 0xE0002018 0",
+        "monitor mww 0xE000201c 0",
+        "monitor mww 0xE0002020 0",
+        "monitor mww 0xE0002024 0",
+        "monitor mww 0xE0002000 0x00000003",
+        "load",
+        "set $sp = *((unsigned long*)0x34000400)",
+        "set $pc = *((unsigned long*)0x34000404)",
+        "thbreak main",
+        "continue"
+      ],
+      "armToolchainPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin",
+      "gdbPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+      "svdFile": "D:/ST/STM32CubeCLT_1.21.0/STMicroelectronics_CMSIS_SVD/STM32N647.svd",
       "preLaunchTask": "Build Debug"
     },
     {
-      "name": "Attach (ST-LINK)",
-      "type": "cppdbg",
-      "request": "launch",
-      "program": "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
+      "name": "Attach (OpenOCD)",
       "cwd": "${workspaceFolder}",
-      "MIMode": "gdb",
-      "miDebuggerPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
-      "miDebuggerServerAddress": "localhost:61234",
-      "debugServerPath": "D:/ST/STM32CubeCLT_1.21.0/STLink-gdb-server/bin/ST-LINK_gdbserver.exe",
-      "debugServerArgs": "-p 61234 -l 1 -d -z 61235 -cp D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin",
-      "serverStarted": "Waiting for connection",
-      "filterStderr": true,
-      "filterStdout": false,
-      "stopAtEntry": false,
-      "svdPath": "D:/ST/STM32CubeCLT_1.21.0/STMicroelectronics_CMSIS_SVD/STM32N647.svd",
-      "setupCommands": [
-        { "text": "set remotetimeout 20" },
-        { "text": "set mem inaccessible-by-default off" }
-      ]
+      "executable": "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
+      "request": "attach",
+      "type": "cortex-debug",
+      "servertype": "openocd",
+      "serverpath": "${workspaceFolder}/tools/xpack-openocd-0.12.0-7/bin/openocd.exe",
+      "configFiles": [
+        "interface/stlink.cfg",
+        "target/stm32n6x.cfg"
+      ],
+      "armToolchainPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin",
+      "gdbPath": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe",
+      "svdFile": "D:/ST/STM32CubeCLT_1.21.0/STMicroelectronics_CMSIS_SVD/STM32N647.svd"
     }
   ]
 }

@@ -204,6 +204,10 @@ files are also regenerated (header says "Do not modify"); the top-level `CMakeLi
 
 - `docs/BUILD_AND_FLASH.md` — operator-level guide: every task, every flag, troubleshooting,
   recovery procedures (SWD wedges, "halt failed" GDB issues, etc.).
+- `docs/DEBUG.md` — F5 breakpoint debugging in VS Code / Cursor: OpenOCD + Cortex-Debug +
+  xPack OpenOCD 0.12.0-7 one-time setup, launch.json launch-sequence walkthrough, the N6
+  software-breakpoint leak trap, troubleshooting. ST-LINK GDB Server 7.13.0 is not viable
+  on this chip in our environment — see DEBUG.md for the dead-ends we ruled out.
 - `开发流程 Step-by-Step _ 正点原子在线文档.html` — Alientek's official ATK-CNN647B tutorial
   (CubeIDE-flavored; we use VS Code + CubeCLT instead, but the linker scripts and signing
   flow translate directly).

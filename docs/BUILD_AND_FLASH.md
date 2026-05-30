@@ -89,10 +89,14 @@ STM32_SigningTool_CLI --version
 
 ### 流程 C:GDB 调试(单步/断点)
 
-按 **F5**(配置见 `.vscode/launch.json`)。前提:Development boot,Debug 配置已编译过。
+按 **F5**(配置见 `.vscode/launch.json`,选 **Debug (OpenOCD)**)。前提:
+Development boot,Debug 配置已编译过,`tools/xpack-openocd-0.12.0-7/` 已就位。
 
-> ⚠️ STM32N6 的 ST-LINK GDB Server 在某些状态下 halt 失败,如果 F5 报错可参考
-> [troubleshooting](#troubleshooting) 章节。
+完整指南见 **[DEBUG.md](DEBUG.md)** —— 一次性环境搭建、launch 序列详解、
+N6 软件断点泄漏陷阱、排错步骤。
+
+> ⚠️ ST-LINK GDB Server(`STM32CubeCLT 1.21.0` 自带的 7.13.0)在 N6 上**不可用**,
+> 我们走的是 OpenOCD 路线。详见 DEBUG.md 末尾"为什么不用 ST-LINK GDB Server"。
 
 ---
 

@@ -62,3 +62,7 @@ Desktop.ini
 
 # ---- Agent / tooling local data ----
 .claude/
+
+# ---- Local toolchain bundles (xPack OpenOCD, etc.) ----
+# Downloaded into tools/ for local debug; not part of the source tree.
+tools/
