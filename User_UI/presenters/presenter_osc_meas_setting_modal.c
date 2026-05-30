@@ -1,0 +1,77 @@
+#include "presenter_osc_meas_setting_modal.h"
+
+static void meas_setting_modal_meas_setting_modal_btn_close_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_obj_t *meas_setting_modal = lv_event_get_target(e);
+
+    lv_anim_t a;
+
+    switch (code)
+    {
+    case LV_EVENT_CLICKED:
+        osc_set_meas_modal_enabled(osc_get_selected_channel(), false);
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, view_osc_meas_setting_modal);
+        lv_anim_set_exec_cb(&a, anim_drawer_y);         // 绑定执行函数
+        lv_anim_set_time(&a, 300);                      // 动画时长 300ms
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out); // 缓出效果 (先快后慢)
+        lv_anim_set_values(&a, 5, 110);
+        lv_anim_start(&a);
+        for (int i = 0; i < meas_btn_count; i++)
+        {
+            lv_obj_set_style_border_color(btn_meas[i], lv_color_hex(UI_COLOR_BTN_DIM), 0);
+        }
+        break;
+
+    default:
+        break;
+    }
+}
+
+static void meas_setting_modal_btn_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_obj_t *meas_btn = lv_event_get_target(e);
+    int channel_index = osc_get_selected_channel();
+    int meas_type = (int)(intptr_t)lv_event_get_user_data(e);
+    uint16_t mask = 1 << meas_type;
+
+    switch (code)
+    {
+    case LV_EVENT_CLICKED:
+        uint16_t current_meas_types = osc_get_meas_types(channel_index);
+        bool is_enabled = (current_meas_types & mask) != 0;
+
+        switch (channel_index)
+        {
+        case CHANNEL_1:
+            lv_obj_set_style_border_color(meas_btn, is_enabled ? lv_color_hex(UI_COLOR_BTN_DIM) : lv_color_hex(UI_OSC_COLOR_CH1), 0);
+            break;
+        case CHANNEL_2:
+            lv_obj_set_style_border_color(meas_btn, is_enabled ? lv_color_hex(UI_COLOR_BTN_DIM) : lv_color_hex(UI_OSC_COLOR_CH2), 0);
+            break;
+        }
+
+        if (is_enabled)
+        {
+            osc_set_meas_types(channel_index, current_meas_types & ~mask);
+        }
+        else
+        {
+            osc_set_meas_types(channel_index, current_meas_types | mask);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void event_init_osc_meas_setting_modal()
+{
+    lv_obj_add_event_cb(osc_meas_setting_modal_btn_close, meas_setting_modal_meas_setting_modal_btn_close_event_cb, LV_EVENT_ALL, NULL);
+    for (int i = 0; i < meas_btn_count; i++)
+    {
+        lv_obj_add_event_cb(btn_meas[i], meas_setting_modal_btn_event_cb, LV_EVENT_ALL, (void *)(uintptr_t)i);
+    }
+}

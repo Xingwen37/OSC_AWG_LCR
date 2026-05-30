@@ -1,20 +1,11 @@
 #ifndef UI_CONF_H
 #define UI_CONF_H
 
-#include "lvgl/lvgl.h"
+#include "lvgl.h"
 
-/* Platform-specific delay — use HAL on STM32, Sleep() on Windows simulator */
-#if defined(STM32N6xx) || defined(STM32N647xx)
-  #include "main.h"
-  /* HAL_Delay already available from stm32n6xx_hal.h */
-#elif defined(_WIN32)
-  #include <windows.h>
-  #define HAL_Delay(ms) Sleep(ms)
-#else
-  /* POSIX fallback */
-  #include <unistd.h>
-  #define HAL_Delay(ms) usleep((ms) * 1000)
-#endif
+//#include <windows.h>
+
+//#define HAL_Delay(ms) Sleep(ms)
 
 LV_FONT_DECLARE(font_montserrat_14);
 
