@@ -57,14 +57,58 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
 
+# BSP — Alientek ATK-CNN647B peripheral drivers under <root>/BSP/<NAME>/.
+# Add a folder name to BSP_MODULES to enable its sources and headers. BSP/ itself
+# is on the include path, plus each enabled module folder, so user code can use
+# either Alientek style — `#include "./RGBLCD/rgblcd.h"` — or the bare-name style
+# the BSP sources use internally — `#include "rgblcd.h"`.
+#
+# The vendor BSP drop has ~40 drivers; many reference HAL modules not enabled
+# in this project's .ioc (ADC, DTS, IWDG, FDCAN, SAI, FMC) or external add-on
+# packs (DCMIPP/ISP, ext-mem-loader). Enable only what's needed; grow the list
+# as features land. CONFIGURE_DEPENDS lets Ninja pick up new files in an
+# already-enabled folder without re-running cmake.
+set(BSP_MODULES
+    SYS
+    LED
+    KEY
+    UART
+    HyperRAM
+    NORFlash
+    RGBLCD
+)
+
+set(BSP_SOURCES "")
+set(BSP_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/../BSP")
+foreach(_mod IN LISTS BSP_MODULES)
+    set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/../BSP/${_mod}")
+    if(NOT IS_DIRECTORY "${_dir}")
+        message(FATAL_ERROR "BSP module not found: ${_dir}")
+    endif()
+    file(GLOB _srcs CONFIGURE_DEPENDS "${_dir}/*.c")
+    list(APPEND BSP_SOURCES ${_srcs})
+    list(APPEND BSP_INCLUDE_DIRS "${_dir}")
+endforeach()
+
+# Per-file exclusions (header still on include path, just not compiled standalone):
+#   lcd_ex.c             — `#include`d into lcd.c (Alientek pattern); compiling
+#                          it separately would produce duplicate symbols.
+#   norflash_by25fq128el.c — driver for a different SPI-NOR chip; the board has
+#                          MX25UM25645G, so only norflash_mx25um25645g.c applies.
+#   extmem_user_driver.c — needs ST's external-memory-loader add-on pack
+#                          (stm32_extmem.h), which isn't vendored here.
+list(FILTER BSP_SOURCES EXCLUDE REGEX "/lcd_ex\\.c$")
+list(FILTER BSP_SOURCES EXCLUDE REGEX "/norflash_by25fq128el\\.c$")
+list(FILTER BSP_SOURCES EXCLUDE REGEX "/extmem_user_driver\\.c$")
+
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user defined include paths
+    ${BSP_INCLUDE_DIRS}
 )
 
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user sources here
+    ${BSP_SOURCES}
 )
 
 # Link directories setup

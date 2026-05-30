@@ -31,7 +31,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "./RGBLCD/rgblcd.h"
+#include "hyperram.h"
+#include "sys.h"
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -103,7 +106,12 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
+#ifdef DEBUG
+  /* Debug 路径无 FSBL，必须自己拉 PLL1 + 配时钟树（CPUCLK=600MHz、SYSCLK=400MHz）。
+     不调的话 LTDC 的 IC16 没输入 → 没像素时钟 → 屏幕收不到同步信号，背光亮但无图像。 */
+  sys_clock_config_debug();
+  SystemCoreClockUpdate();
+#endif
   /* USER CODE END Init */
 
   /* USER CODE BEGIN SysInit */
@@ -127,7 +135,36 @@ int main(void)
   MX_USART2_UART_Init();
   SystemIsolation_Config();
   /* USER CODE BEGIN 2 */
+  HAL_GPIO_WritePin(GPIOG, GPIO_PIN_10, GPIO_PIN_SET);
 
+  /* HyperRAM (XSPI1) memory-mapped enable.
+   *
+   * MX_XSPI1_Init() above only configures the controller (HyperBus mode, IOPort,
+   * tRWR/tACC). The HyperRAM chip itself is still in single-ended-clock reset
+   * defaults, and the controller is in indirect mode — accessing 0x90000000
+   * (where .EXTRAM and the LTDC framebuffer live) won't reach the device.
+   *
+   * Debug only: FSBL has already done this in Release. Re-running it on the
+   * live interface would wedge the chip (same reason MX_XSPI1_Init is skipped
+   * in Release — see #define above).
+   */
+#ifdef DEBUG
+  HyperRAM_ObjectTypeDef hyperram_obj;
+  if (HyperRAM_Init(&hyperram_obj, &hxspi1) != HyperRAM_OK)
+  {
+    Error_Handler();
+  }
+  if (HyperRAM_EnableMemoryMappedMode(&hyperram_obj) != HyperRAM_OK)
+  {
+    Error_Handler();
+  }
+#endif
+
+  rgblcd_init();  /* 初始化RGB LCD（内部已清屏为白色） */
+  rgblcd_clear(BLUE);
+  //   char lcd_id[16];
+  // sprintf(lcd_id, "LCD ID: %04X", rgblcddev.id);
+  // rgblcd_show_string(10, 10, 200, 32, 16, lcd_id, RED);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -136,6 +173,7 @@ int main(void)
   {
     /* LED1 (PE10) 闪烁测试 */
     HAL_GPIO_TogglePin(GPIOG, GPIO_PIN_10);
+    //HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_10);
     HAL_Delay(100);
     /* USER CODE END WHILE */
 
@@ -181,12 +219,17 @@ void PeriphCommonClock_Config(void)
   /*RIMC configuration*/
   RIMC_MasterConfig_t RIMC_master = {0};
   RIMC_master.MasterCID = RIF_CID_1;
-  RIMC_master.SecPriv = RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_NPRIV;
+  RIMC_master.SecPriv = RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV;
   HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_DMA2D, &RIMC_master);
 
   HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_LTDC1, &RIMC_master);
 
+  RIMC_master.SecPriv = RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_NPRIV;
   HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_SDMMC2, &RIMC_master);
+
+  /*RISUP configuration*/
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_DMA2D , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_LTDCL1 , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
 
   /* RIF-Aware IPs Config */
 
