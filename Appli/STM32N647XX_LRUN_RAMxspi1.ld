@@ -46,7 +46,13 @@ _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 _sstack = _estack - _Min_Stack_Size;
 
 _Min_Heap_Size = 0x200;      /* required amount of heap  */
-_Min_Stack_Size = 0x800; /* required amount of stack */
+_Min_Stack_Size = 0x8000;    /* required amount of stack (32 KiB) —
+                                lv_init / theme setup / lv_label_create chains
+                                recurse deeply (font cache, style cache, anim
+                                timeline) and easily blow the original 2 KiB,
+                                producing a HardFault loop that resets the chip
+                                before any user code can react. 32 KiB is well
+                                within the 2 MiB RAM region. */
 
 /* Sections */
 SECTIONS

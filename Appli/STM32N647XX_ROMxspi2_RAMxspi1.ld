@@ -34,7 +34,9 @@
 /* Entry Point */
 ENTRY(Reset_Handler)
 _Min_Heap_Size = 0x200;      /* required amount of heap  */
-_Min_Stack_Size = 0x800; /* required amount of stack */
+_Min_Stack_Size = 0x8000;    /* required amount of stack (32 KiB) — see Debug
+                                script comment for rationale (LVGL deep call
+                                chains overflow 2 KiB). */
 
 
 /* Memories definition */
