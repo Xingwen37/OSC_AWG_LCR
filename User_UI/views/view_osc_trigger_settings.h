@@ -1,0 +1,19 @@
+#ifndef VIEW_OSCILLOSCOPE_TRIGGER_TOOLBAR_H
+#define VIEW_OSCILLOSCOPE_TRIGGER_TOOLBAR_H
+
+#include "lvgl/lvgl.h"
+
+/**
+ * 创建触发设置界面
+ * @param parent 父容器
+ * @return 创建的触发设置界面容器
+ */
+lv_obj_t * view_create_osc_trigger_settings(lv_obj_t * parent);
+
+/**
+ * 更新触发工具栏视图
+ * @param container 工具栏容器
+ */
+void view_update_osc_trigger_settings(lv_obj_t * container);
+
+#endif /* VIEW_OSCILLOSCOPE_TRIGGER_TOOLBAR_H */

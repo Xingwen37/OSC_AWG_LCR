@@ -89,6 +89,16 @@ SECTIONS
     . = ALIGN(4);
   } >ROM
 
+  /* User_UI module registration table — ui_kernel iterates this at runtime */
+  .ui_modules :
+  {
+    . = ALIGN(4);
+    __start_ui_modules = .;
+    KEEP(*(ui_modules))
+    __stop_ui_modules = .;
+    . = ALIGN(4);
+  } >ROM
+
   .ARM.extab   : {
     . = ALIGN(4);
     *(.ARM.extab* .gnu.linkonce.armextab.*)

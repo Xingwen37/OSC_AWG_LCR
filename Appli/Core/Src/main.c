@@ -35,6 +35,11 @@
 #include "hyperram.h"
 #include "sys.h"
 #include <stdio.h>
+
+#include "lv_port_disp.h"
+#include "lv_port_tick.h"
+#include "lvgl/lvgl.h"
+#include "core/ui_kernel.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -165,16 +170,44 @@ int main(void)
   //   char lcd_id[16];
   // sprintf(lcd_id, "LCD ID: %04X", rgblcddev.id);
   // rgblcd_show_string(10, 10, 200, 32, 16, lcd_id, RED);
+
+  /* LVGL bring-up. Order matters:
+   *   - rgblcd_init() above set rgblcddev.pwidth/pheight from the panel ID
+   *     and parked LTDC scanning g_ltdc_lcd_framebuf — lv_port_disp_init
+   *     reads those values and reuses that buffer as one of two double
+   *     buffers.
+   *   - lv_init() must run before any other LVGL API.
+   *   - lv_port_tick_init() registers HAL_GetTick as LVGL's ms tick source.
+   * After this block, the main loop pumps lv_timer_handler(). */
+  lv_init();
+  lv_port_tick_init();
+  lv_port_disp_init();
+
+  /* DIAGNOSTIC: PE10 high after all LVGL init returned. Lets us tell whether
+   * we made it past init or hung in lv_init / lv_display_create. Remove once
+   * bring-up is confirmed working. */
+  HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_SET);
+
+  /* Initialize User_UI — creates all UI modules (OSC/AWG/DWM views, models,
+   * presenters) and binds event handlers. */
+  ui_kernel_init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  uint32_t led_last_toggle = HAL_GetTick();
   while (1)
   {
-    /* LED1 (PE10) 闪烁测试 */
-    HAL_GPIO_TogglePin(GPIOG, GPIO_PIN_10);
-    //HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_10);
-    HAL_Delay(100);
+    /* Pump LVGL timers and run User_UI module updates. */
+    lv_timer_handler();
+    ui_kernel_tick();
+
+    /* PG10 = LED0 — 5 Hz blink as a "chip is alive" indicator. */
+    uint32_t now = HAL_GetTick();
+    if (now - led_last_toggle >= 200u) {
+      HAL_GPIO_TogglePin(GPIOG, GPIO_PIN_10);
+      led_last_toggle = now;
+    }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

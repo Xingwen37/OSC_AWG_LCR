@@ -122,12 +122,19 @@ file(GLOB_RECURSE LVGL_SOURCES CONFIGURE_DEPENDS "${LVGL_ROOT}/src/*.c")
 set(LVGL_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL/lvgl_port")
 file(GLOB LVGL_PORT_SOURCES CONFIGURE_DEPENDS "${LVGL_PORT_DIR}/*.c")
 
+# User_UI — application GUI layer (MVP architecture).
+# Modules register themselves via UI_MODULE_REGISTER into the "ui_modules"
+# linker section; ui_kernel iterates that section at runtime.
+set(USER_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../User_UI")
+file(GLOB_RECURSE USER_UI_SOURCES CONFIGURE_DEPENDS "${USER_UI_DIR}/*.c")
+
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${BSP_INCLUDE_DIRS}
     ${LVGL_CONF}
     ${LVGL_ROOT}
     ${LVGL_PORT_DIR}
+    ${USER_UI_DIR}
 )
 
 # Add sources to executable
@@ -135,6 +142,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${BSP_SOURCES}
     ${LVGL_SOURCES}
     ${LVGL_PORT_SOURCES}
+    ${USER_UI_SOURCES}
 )
 
 # Link directories setup
