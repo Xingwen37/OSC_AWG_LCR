@@ -9,6 +9,13 @@ combined Oscilloscope / Arbitrary Waveform Generator / LCR meter instrument. Gen
 STM32CubeMX from `AWG_OSC.ioc`; the CMake/CubeMX project name is **AWG_OSC**, the application
 target is **AWG_OSC_Appli**.
 
+The CubeMX-generated peripheral bring-up (`Appli/Core/`) is now wired to a touchscreen **LVGL v9.0**
+GUI (`lvgl-release-v9.0/`, configured by `LVGL/lv_conf.h`) rendered on an RGB LCD via LTDC, with the
+instrument UI itself living in `User_UI/` under an MVP architecture. Peripheral drivers come from the
+**Alientek BSP** drop in `BSP/`. The actual OSC/AWG/LCR signal-acquisition logic (ADC capture, DDS,
+impedance measurement) is **not yet implemented** — the model layer is still scaffolding; the UI,
+display, and touch input are functional.
+
 The board is the Alientek ATK-CNN647B (STM32N647 development board). External memory layout:
 - **XSPI1 (Port1, Octa)** → 32MB **HyperRAM** at `0x90000000`
 - **XSPI2 (Port2)** → 32MB **NOR Flash (MX25UM25645G)** at `0x70000000`
@@ -66,6 +73,25 @@ runs at every configure pass.
 
 VS Code tasks (`.vscode/tasks.json`) wrap all flows — see `docs/BUILD_AND_FLASH.md` for the
 operator-level guide.
+
+### Source assembly (`Appli/CMakeLists.txt`)
+
+Beyond the CubeMX-generated `Appli/Core` sources, the Appli target globs in three trees, all wired
+in `Appli/CMakeLists.txt` (a generated-once file, safe to edit). Adding code usually means touching
+this file, not the `.ioc`:
+
+- **BSP** — opt-in per module via the `BSP_MODULES` list (currently `SYS LED KEY UART HyperRAM
+  NORFlash RGBLCD TOUCH EEPROM`). Each name maps to `BSP/<NAME>/`; its `*.c` are compiled and the
+  folder is added to the include path. The vendor drop has ~40 drivers, many referencing HAL modules
+  this `.ioc` doesn't enable — **enable only what's needed; add to the list as features land.** A few
+  files are explicitly excluded (`lcd_ex.c` is `#include`d into `lcd.c`; `norflash_by25fq128el.c` is
+  the wrong NOR chip; `extmem_user_driver.c` needs an absent add-on pack).
+- **LVGL** — globs all of `lvgl-release-v9.0/src/*.c` then `FILTER`s out platform/GPU backends
+  (SDL, X11, windows, thorvg, vg_lite, nxp/renesas draw units) whose `.c` files `#include` host OS
+  headers that don't exist bare-metal — disabling `LV_USE_*` in `lv_conf.h` isn't enough because the
+  preprocessor parses includes before evaluating the guards. If an LVGL link/compile error mentions
+  a backend, add a `FILTER ... EXCLUDE REGEX` line here.
+- **User_UI** — globs all of `User_UI/**/*.c`.
 
 ## Two run modes
 
@@ -177,8 +203,38 @@ files are also regenerated (header says "Do not modify"); the top-level `CMakeLi
   peripherals + GPIO pins as secure/privileged — edit the GPIO attribute list there when adding pins.
 - **Peripheral init pattern**: `main()` calls `HAL_Init()` then a series of `MX_*_Init()` functions,
   each defined in its own file under `Appli/Core/Src/` (`gpio.c`, `spi.c`, `i2c.c`, `ltdc.c`,
-  `dma2d.c`, `tim.c`, `usart.c`, `xspi.c`, `xspim.c`, `sdmmc.c`). The main loop currently just
-  toggles LED1 (PE10) — this is init-and-blink scaffolding; instrument logic is not yet implemented.
+  `dma2d.c`, `tim.c`, `usart.c`, `xspi.c`, `xspim.c`, `sdmmc.c`). After peripheral init, `main()`
+  brings up the display stack (see below) and then the main loop pumps `lv_timer_handler()`.
+  Several Debug-only steps in `main()` are guarded by `#ifdef DEBUG` because they're FSBL's job in
+  Release: `sys_clock_config_debug()` / `sys_mpu_config_debug()` (PLL + marking HyperRAM
+  non-cacheable so LTDC sees CPU framebuffer writes), `HyperRAM_Init` + memory-mapped enable, and
+  zeroing `.EXTRAM`. Don't move these outside the guard.
+- **Display + GUI stack** (the bulk of current development):
+  - **RGB LCD** driven by **LTDC** (framebuffer in HyperRAM at `0x90000000`) + **DMA2D**.
+    `rgblcd_init()` (BSP) sets up the panel; `rgblcd_color_fill()` is LVGL's flush target.
+  - **LVGL v9.0** lives unmodified in `lvgl-release-v9.0/`; the project's config is
+    `LVGL/lv_conf.h` (found via `__has_include`, hence `LVGL/` on the include path). User code and
+    LVGL fonts `#include "lvgl.h"` bare, so `LV_LVGL_H_INCLUDE_SIMPLE` is defined globally. The
+    porting layer is LVGL's own `examples/porting/` templates, customized **in place**:
+    `lv_port_disp.c` → `rgblcd_color_fill`, `lv_port_indev.c` → Alientek `tp_dev` touch,
+    `lv_port_fs.c` is `#if 0`'d.
+  - **LVGL tick** is **not** SysTick — it's **TIM3** at 1 kHz. `HAL_TIM_Base_Start_IT(&htim3)` in
+    `main.c`; the period-elapsed callback in `stm32n6xx_it.c` calls `lv_tick_inc(1)`.
+  - **LVGL heap** runs in `LV_STDLIB_CUSTOM` mode: `BSP/SYS/lvgl_heap.c` wires LVGL's `lv_malloc_core`
+    etc. to LVGL's own TLSF allocator over a pool the linker sizes (`_lvgl_heap_start/_end` at the
+    tail of `.EXTRAM`). `lv_tlsf.c` is force-compiled despite its `LV_STDLIB_BUILTIN` gate (see the
+    `set_source_files_properties` override in `Appli/CMakeLists.txt`).
+- **User_UI — application GUI (MVP architecture)**: `ui_app_init()` / `ui_app_update()` (`User_UI/ui_app.c`)
+  are the only entry points `main.c` knows about; they fan out through `presenters/presenter_global.c`.
+  Layout is `models/` (state + business logic, mostly still scaffolding), `views/` (LVGL widget
+  trees), `presenters/` (wire models↔views, register event handlers), plus `common/` (helpers,
+  `ui_conf.h` colors/units/channel enums) and `assets/` (fonts, images as C arrays). The three
+  fan-out functions in `presenter_global.c` — `presenter_all_modules_init` (calls
+  `view_all_modules_init`), `_update`, `_event_init` — are the registration hubs: a new UI module
+  gets added in all three. `view_all_modules_init()` (`views/view_settings.c`) builds the single
+  `oscilloscope_screen` and adds each module's widgets to it. Modules cover OSC waveform + toolbars
+  (vertical/horizontal/trigger/cursors), AWG signal-generator bar + modal, DWM multimeter bar, sidebar
+  nav, and measurement modals.
 - **Hardware peripherals in use** (from `.ioc`): LTDC + DMA2D (display), XSPI1 + XSPIM (HyperRAM
   via Octa SPI), SDMMC2 (SD card), I2C2/I2C4, TIM3, USART1/USART2, SPI2–SPI5 (all master). Named
   GPIO nets include an external **SI5351** clock generator (`SI5351_SCL` PD14, `SI5351_SDA` PD4 —
