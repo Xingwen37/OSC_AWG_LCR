@@ -134,8 +134,12 @@
 #define LV_USE_ASSERT_NULL          1
 #define LV_USE_ASSERT_MALLOC        1
 #define LV_USE_ASSERT_STYLE         0
-#define LV_USE_ASSERT_MEM_INTEGRITY 1
-#define LV_USE_ASSERT_OBJ           1
+/* MEM_INTEGRITY 在每次 malloc/free 都跑 lv_tlsf_check 走整个空闲链;
+ * ASSERT_OBJ 在几乎每个公共 LVGL API 入口验证对象,走父链.
+ * 两者 O(N) 遍历,LVGL 一帧操作上千次堆访问 → Debug 编译大杀手.
+ * 关掉,排查疑似堆/对象损坏 bug 时再临时打开. */
+#define LV_USE_ASSERT_MEM_INTEGRITY 0
+#define LV_USE_ASSERT_OBJ           0
 
 /* Custom assert handler — calls lv_assert_failed() in main.c which captures
  * file/line and triggers a software breakpoint so the debugger stops there.
