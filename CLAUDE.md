@@ -194,9 +194,10 @@ files are also regenerated (header says "Do not modify"); the top-level `CMakeLi
 
 ## Architecture
 
-- **MCU / build mode**: STM32N647 Cortex-M55, hard FP (`fpv5-d16`), CMSE enabled (`-mcmse`).
-  Multi-context type is `BOOT_FLASH` (see `mx-generated.cmake`). I-Cache and D-Cache are enabled
-  first thing in `main()`.
+- **MCU / build mode**: STM32N647 Cortex-M55 with **Helium MVE** SIMD enabled (no `-mfpu=fpv5-d16` —
+  cortex-m55 default-enables MVE.fp + MVE.1; explicitly setting fpv5-d16 would suppress MVE).
+  CMSE enabled (`-mcmse`). Multi-context type is `BOOT_FLASH` (see `mx-generated.cmake`). I-Cache
+  and D-Cache are enabled first thing in `main()`.
 - **TrustZone**: This is the **secure** side. `Secure_nsclib/secure_nsc.h` declares the
   non-secure-callable surface (`SECURE_RegisterCallback`); `Appli/Core/Src/secure_nsc.c`
   implements it. `SystemIsolation_Config()` in `main.c` programs RIF/RIMC isolation and marks
@@ -207,18 +208,36 @@ files are also regenerated (header says "Do not modify"); the top-level `CMakeLi
   brings up the display stack (see below) and then the main loop pumps `lv_timer_handler()`.
   Several Debug-only steps in `main()` are guarded by `#ifdef DEBUG` because they're FSBL's job in
   Release: `sys_clock_config_debug()` (PLL), `HyperRAM_Init` + memory-mapped enable, and zeroing
-  `.EXTRAM`. Don't move these outside the guard. `sys_mpu_config()` (HyperRAM marked non-cacheable
-  so LTDC sees CPU framebuffer writes) runs in **both** Debug and Release — FSBL doesn't configure
-  MPU for the application, and skipping it leaves the screen white.
+  `.EXTRAM`. Don't move these outside the guard. `sys_mpu_config()` runs in **both** Debug and
+  Release — FSBL doesn't configure MPU for the application, and skipping it leaves the screen
+  white. **HyperRAM is configured Non-Cacheable.** A WB+WA experiment caused a deterministic
+  BusFault on the first lv_timer_handler() call (precise fault, BFAR pointed to a small offset),
+  the partial-line write bursts that the M55 D-cache can issue aren't supported by the XSPI
+  memory-mapped HyperRAM region. The comment in `sys_mpu_config()` carries the full diagnosis.
 - **Display + GUI stack** (the bulk of current development):
-  - **RGB LCD** driven by **LTDC** (framebuffer in HyperRAM at `0x90000000`) + **DMA2D**.
-    `rgblcd_init()` (BSP) sets up the panel; `rgblcd_color_fill()` is LVGL's flush target.
+  - **RGB LCD** driven by **LTDC** (single full-screen framebuffer `g_ltdc_lcd_framebuf` in
+    HyperRAM at `0x90000000`) + **DMA2D**. `rgblcd_init()` (BSP) sets up the panel; LTDC scans
+    `g_ltdc_lcd_framebuf` continuously, `rgblcd_color_fill()` is the BSP's general DMA2D blit
+    helper but the LVGL port no longer calls it (see below).
   - **LVGL v9.0** lives unmodified in `lvgl-release-v9.0/`; the project's config is
     `LVGL/lv_conf.h` (found via `__has_include`, hence `LVGL/` on the include path). User code and
     LVGL fonts `#include "lvgl.h"` bare, so `LV_LVGL_H_INCLUDE_SIMPLE` is defined globally. The
-    porting layer is LVGL's own `examples/porting/` templates, customized **in place**:
-    `lv_port_disp.c` → `rgblcd_color_fill`, `lv_port_indev.c` → Alientek `tp_dev` touch,
-    `lv_port_fs.c` is `#if 0`'d.
+    porting layer lives in `Appli/UserLVGLPort/` (lv_port_disp.c, lv_port_indev.c) — moved out
+    of `lvgl-release-v9.0/examples/porting/` so the project-owned port code is tracked and
+    insulated from LVGL upgrades.
+  - **LVGL renders in PARTIAL mode**: two 800×48 RGB565 partial buffers in internal RAM (cacheable),
+    `disp_flush` does `SCB_CleanDCache_by_Addr` on the partial then DMA2D M2M into the matching
+    rectangle of `g_ltdc_lcd_framebuf` in HyperRAM. CPU writes go to fast internal SRAM; DMA2D
+    moves to HyperRAM in the background; LTDC scan is unaware of the swap. Tearing on rapid
+    updates is permitted by design (no v-sync gate). Don't switch to a DIRECT-mode framebuffer
+    in HyperRAM unless you're prepared for the HyperBus contention that drove the rewrite.
+  - **LVGL Helium SIMD backend**: `LV_USE_DRAW_SW_ASM = LV_DRAW_SW_ASM_HELIUM` +
+    `LV_USE_DRAW_ARM2D_SYNC = 1`. Routes fill/blend/blit through `vendor/Arm-2D` (v1.2.6)
+    against `vendor/CMSIS-DSP` (v1.17.0, Source/FastMathFunctions + Source/CommonTables only —
+    `--gc-sections` strips the unused). Arm-2D sources are compiled with `-flax-vector-conversions`
+    because the vendor code uses implicit MVE vector type conversions that GCC 14's strict ACLE
+    rejects. The trim list (Examples, Tests, Helper, vexp/vlog/vinverse, *F16) is in
+    `Appli/CMakeLists.txt` — not a hand-edit list, just glob filters.
   - **LVGL tick** is **not** SysTick — it's **TIM3** at 1 kHz. `HAL_TIM_Base_Start_IT(&htim3)` in
     `main.c`; the period-elapsed callback in `stm32n6xx_it.c` calls `lv_tick_inc(1)`.
   - **LVGL heap** runs in `LV_STDLIB_CUSTOM` mode: `BSP/SYS/lvgl_heap.c` wires LVGL's `lv_malloc_core`

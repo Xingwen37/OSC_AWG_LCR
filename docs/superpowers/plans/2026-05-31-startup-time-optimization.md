@@ -663,7 +663,13 @@ git commit -m "perf(lvgl): switch display port to PARTIAL mode with internal-RAM
 
 ---
 
-## Task 6: Make HyperRAM region cacheable (write-back, write-allocate)
+## Task 6: Make HyperRAM region cacheable (write-back, write-allocate) — REVERTED
+
+**Status:** Implementation completed; runtime testing surfaced a deterministic BusFault on
+the first `lv_timer_handler()` call (precise fault, BFAR pointed at a small offset).
+Reverted in commit `9c6df51`. The XSPI memory-mapped HyperRAM region on STM32N6 cannot
+service the partial-line bus transactions the M55 D-cache may issue. Keep this region
+Non-Cacheable; the comment in `BSP/SYS/sys.c::sys_mpu_config()` records the constraint.
 
 **Goal:** CPU access to anything living in HyperRAM (LVGL heap, future ADC buffers) goes through D-cache instead of through XSPI on every load/store. Spec §"第 5 项".
 

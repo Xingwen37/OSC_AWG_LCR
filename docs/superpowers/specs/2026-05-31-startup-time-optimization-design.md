@@ -151,7 +151,15 @@
 
 **反向回退**: 复原 `lvgl_back_fb` + `LV_DISPLAY_RENDER_MODE_DIRECT` + 旧 flush_cb。
 
-### 第 5 项 — HyperRAM Cacheable + 一致性维护
+### 第 5 项 — HyperRAM Cacheable + 一致性维护 (FAILED — 已撤销)
+
+**目标**: 让 CPU 访问 HyperRAM(LVGL 堆/EXTRAM 上的对象)不再每次 store/load 走 XSPI。
+
+**结果**: 实施后烧录,在第一次进入 `lv_timer_handler()` 时 BusFault。调试器读 CFSR=0x8200(PRECISERR + BFARVALID)、BFAR=0x1C。回退到 NOT_CACHEABLE 后一切正常。
+
+**根因**: STM32N6 的 XSPI memory-mapped HyperRAM region 不支持 M55 D-cache eviction 时可能产生的某些总线事务(推测是 partial-line write burst)。这块 region 必须保持 Non-Cacheable。
+
+**保留状态**: `sys_mpu_config()` 维持 `MPU_NOT_CACHEABLE`,`rgblcd_fill / rgblcd_color_fill` 没有 `SCB_InvalidateDCache_by_Addr` 调用。注释里记录了这个尝试,避免后续重蹈。
 
 **目标**: 让 CPU 访问 HyperRAM(LVGL 堆/EXTRAM 上的对象)不再每次 store/load 走 XSPI。
 
