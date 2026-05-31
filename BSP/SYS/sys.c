@@ -127,17 +127,19 @@ void sys_delay_us(uint32_t us)
 /**
  * @brief   配置 MPU
  *
- * 把 0x90000000 起 32 MB 标成 Normal Write-Back Cacheable + RW-Allocate,
- * 让 CPU 访问 HyperRAM (LVGL 堆、未来 ADC buffer) 走 D-cache 快路径。
- * 软件需要维护一致性:
- *   - DMA2D 写 HyperRAM 后 → SCB_InvalidateDCache_by_Addr 让 CPU 读到新数据
- *     (rgblcd_fill / rgblcd_color_fill / lv_port_disp::disp_flush 已配套)
- *   - LTDC 走 AXI 不经过 cache,但若 CPU 之前写过 framebuffer 必须先
- *     SCB_CleanDCache_by_Addr (PARTIAL 模式下 LVGL 不直接写 framebuffer,
- *     仅 DMA2D 写,自动满足)
+ * M55 默认 attribute map 把 0x80000000-0xDFFFFFFF（含 0x90000000 HyperRAM）
+ * 标成 Normal Cacheable Write-Back。CPU 写 framebuffer 进 D-cache 不下到
+ * HyperRAM，LTDC 通过 AXI 读到的是旧数据 → 屏幕白屏 / 残影。
  *
- * 其他地址沿用 background map (PRIVDEFENA = 1),所以代码段 / SRAM
- * 仍保持默认 cacheable,性能不受影响。
+ * 这里把 0x90000000 起 32 MB 标成 Normal Non-Cacheable，覆盖 LTDC framebuffer
+ * + LVGL TLSF heap 的全部 EXTRAM 内容。其他地址沿用 background map
+ * （PRIVDEFENA = 1），所以代码段 / SRAM 仍保持默认 cacheable，性能不受影响。
+ *
+ * 注:曾尝试改成 Write-Back Cacheable + RW-Allocate 加速 CPU 访问 LVGL 堆,但
+ * STM32N6 XSPI 的 memory-mapped HyperRAM region 不能正确处理 D-cache 的某些
+ * 总线事务(具体表现:LVGL 第一次进 lv_timer_handler 渲染时 BusFault,BFAR
+ * 指向小偏移地址,推测是 cache eviction 触发了 HyperBus 不支持的 partial-line
+ * write burst 或类似事务)。保持 Non-Cacheable 是这块板子的正确选择。
  *
  * Debug 和 Release 都必须调用：FSBL 不会替应用配 MPU。
  */
@@ -148,10 +150,9 @@ void sys_mpu_config(void)
 
     HAL_MPU_Disable();
 
-    /* Attribute 0: Normal, Inner+Outer Write-Back, Non-Transient,
-     * Read+Write allocate. */
+    /* Attribute 0: Normal, Inner+Outer Non-Cacheable. */
     attr.Number     = MPU_ATTRIBUTES_NUMBER0;
-    attr.Attributes = INNER_OUTER(MPU_WRITE_BACK | MPU_NON_TRANSIENT | MPU_RW_ALLOCATE);
+    attr.Attributes = INNER_OUTER(MPU_NOT_CACHEABLE);
     HAL_MPU_ConfigMemoryAttributes(&attr);
 
     /* Region 0: HyperRAM 32 MB @ 0x90000000. */

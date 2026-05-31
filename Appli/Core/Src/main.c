@@ -196,8 +196,8 @@ int main(void)
 
   /* LVGL bring-up. Order matters:
    *   - rgblcd_init() above set up LTDC scanning the framebuffer at
-   *     g_ltdc_lcd_framebuf; lv_port_disp.c (LVGL examples/porting) renders
-   *     into a small partial buffer and copies via rgblcd_color_fill().
+   *     g_ltdc_lcd_framebuf; lv_port_disp.c renders into a small partial
+   *     buffer in internal RAM and DMA2D-blits it into g_ltdc_lcd_framebuf.
    *   - lv_init() must run before any other LVGL API.
    *   - HAL_TIM_Base_Start_IT(&htim3) starts the 1 kHz tick IRQ; the TIM3
    *     period-elapsed callback in stm32n6xx_it.c calls lv_tick_inc(1).
@@ -212,7 +212,6 @@ int main(void)
   /* Initialize User_UI — creates all views/models and binds presenter event
    * handlers (OSC waveform/toolbars, AWG signal generator, DWM multimeter,
    * sidebar navigation, modal dialogs). */
-
   ui_app_init();
 
   /* Minimal LVGL "Hello" sanity check — bypasses User_UI entirely.
@@ -254,20 +253,10 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  // uint32_t led_last_toggle = HAL_GetTick();
   while (1)
   {
     /* Pump LVGL timers so the display actually renders. */
     lv_timer_handler();
-    //HAL_Delay(5);
-    //ui_app_update();
-
-    /* PG10 = LED0 — 5 Hz blink as a "chip is alive" indicator. */
-    // uint32_t now = HAL_GetTick();
-    // if (now - led_last_toggle >= 200u) {
-    //   HAL_GPIO_TogglePin(GPIOG, GPIO_PIN_10);
-    //   led_last_toggle = now;
-    // }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

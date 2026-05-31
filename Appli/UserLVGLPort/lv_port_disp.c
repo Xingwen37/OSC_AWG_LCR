@@ -10,8 +10,7 @@
  * Why PARTIAL instead of DIRECT: CPU writes to HyperRAM are very expensive
  * (every store hits the XSPI HyperBus and contends with LTDC's read scan).
  * Internal RAM writes are an order of magnitude faster, and DMA2D can move
- * the partial result into HyperRAM without involving the CPU. Net first-
- * frame and steady-state speedup is ~5-10x on the render hot path.
+ * the partial result into HyperRAM without involving the CPU.
  */
 
 #include "lv_port_disp.h"

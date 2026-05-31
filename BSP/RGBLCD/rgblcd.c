@@ -237,14 +237,6 @@ void rgblcd_fill(uint16_t sx, uint16_t sy, uint16_t ex, uint16_t ey, uint16_t co
     HAL_DMA2D_Init(&hdma2d);
     HAL_DMA2D_Start(&hdma2d, CONVERTRGB5652ARGB8888(color), (uint32_t)&g_ltdc_lcd_framebuf[psy * rgblcddev.pwidth + psx], pex - psx + 1, pey - psy + 1);
     HAL_DMA2D_PollForTransfer(&hdma2d, 50);
-
-    /* DMA2D wrote HyperRAM directly; invalidate so subsequent CPU reads
-     * of the same region don't hit stale D-cache lines. Range covers the
-     * full bounding box (rows * pwidth) — slightly larger than strictly
-     * necessary but invalidating is harmless. */
-    SCB_InvalidateDCache_by_Addr(
-        (uint32_t *)&g_ltdc_lcd_framebuf[psy * rgblcddev.pwidth + psx],
-        (int32_t)((pey - psy + 1) * rgblcddev.pwidth * 2));
 }
 
 /**
@@ -283,12 +275,6 @@ void rgblcd_color_fill(uint16_t sx, uint16_t sy, uint16_t ex, uint16_t ey, uint1
     HAL_DMA2D_Init(&hdma2d);
     HAL_DMA2D_Start(&hdma2d, (uint32_t)color, (uint32_t)&g_ltdc_lcd_framebuf[psy * rgblcddev.pwidth + psx], pex - psx + 1, pey - psy + 1);
     HAL_DMA2D_PollForTransfer(&hdma2d, 50);
-
-    /* See rgblcd_fill: invalidate D-cache for the destination region after
-     * DMA2D wrote HyperRAM directly. */
-    SCB_InvalidateDCache_by_Addr(
-        (uint32_t *)&g_ltdc_lcd_framebuf[psy * rgblcddev.pwidth + psx],
-        (int32_t)((pey - psy + 1) * rgblcddev.pwidth * 2));
 }
 
 /**
