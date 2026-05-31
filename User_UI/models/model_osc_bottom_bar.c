@@ -10,15 +10,11 @@ void model_osc_bottom_bar_init(void)
     osc_data_set_selected_channel(UI_CH_NONE);
 }
 
-static float temp_value = 0;
-void model_osc_bottom_bar_update()
+/* model_osc_bottom_bar_update —— 当前 stub.
+ *
+ * 早期实现是一段递增 temp_value 然后 osc_data_set_meas_value 的伪数据,每 100 ms
+ * 无脑 bump OSC_GROUP_MEAS version → view 持续重画.等 ADC + 真实测量算法接入后
+ * 在这里 commit 真实值.在那之前 update 不做事. */
+void model_osc_bottom_bar_update(void)
 {
-    osc_data_set_meas_value(UI_CH_1, OSC_MEAS_BTN_FREQ, temp_value);
-    osc_data_set_meas_value(UI_CH_2, OSC_MEAS_BTN_FREQ, temp_value);
-    temp_value = temp_value + 1;
-    if (temp_value == 66666666666)
-    {
-        temp_value = 0;
-    }
-    osc_data_set_meas_value(UI_CH_1, OSC_MEAS_BTN_V_MIN, -1.22f);
 }

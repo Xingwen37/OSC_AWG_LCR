@@ -28,10 +28,13 @@ uint32_t dwm_data_get_version(void)
     return UI_ATOMIC_LOAD(&s_state.version);
 }
 
+/* setter 全部加 "值未变直接 return" 短路 —— 避免 stub 数据持续 bump version
+ * 触发 view 不必要重画.与 osc_data / awg_data setter 风格一致. */
 void dwm_data_set_value(dwm_meas_type_t type, float value)
 {
     if (type >= DWM_MEAS_COUNT) return;
     UI_LOCK();
+    if (s_state.data[type] == value) { UI_UNLOCK(); return; }
     s_state.data[type] = value;
     s_state.version++;
     UI_UNLOCK();
@@ -41,6 +44,7 @@ void dwm_data_set_type(dwm_meas_type_t type)
 {
     if (type >= DWM_MEAS_COUNT) return;
     UI_LOCK();
+    if (s_state.type == type) { UI_UNLOCK(); return; }
     s_state.type = type;
     s_state.version++;
     UI_UNLOCK();
@@ -49,6 +53,7 @@ void dwm_data_set_type(dwm_meas_type_t type)
 void dwm_data_set_enabled(bool enabled)
 {
     UI_LOCK();
+    if (s_state.is_enabled == enabled) { UI_UNLOCK(); return; }
     s_state.is_enabled = enabled;
     s_state.version++;
     UI_UNLOCK();

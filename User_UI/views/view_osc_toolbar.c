@@ -89,17 +89,30 @@ void view_osc_toolbar_init(lv_obj_t * screen)
 
 /**
  * 更新示波器二级工具栏视图
+ *
+ * 加 selected/visible guard:之前每 100 ms 无条件调 switch_view + set_visible,
+ * LVGL 9 的 lv_obj_add_flag(LV_OBJ_FLAG_HIDDEN) 即使 flag 已是 HIDDEN 也会
+ * 让父对象 invalidate;view_create_osc_toolbar_*_update 也会刷新所有子 widget,
+ * 导致 4 个子 toolbar 持续被 LVGL 重画.加 guard 后只在状态真变化时才 switch.
  */
 void view_osc_toolbar_update(void)
 {
-    // 获取当前选中的选项
-    osc_toolbar_t selected = model_osc_toolbar_get_selected();
+    static osc_toolbar_t s_last_selected = (osc_toolbar_t)-1;
+    static bool          s_last_visible  = false;
+    static bool          s_first_run     = true;
 
-    // 切换到对应的设置界面
+    osc_toolbar_t selected = model_osc_toolbar_get_selected();
+    bool          visible  = model_osc_toolbar_get_visible();
+
+    if (!s_first_run && selected == s_last_selected && visible == s_last_visible) return;
+    s_first_run     = false;
+    s_last_selected = selected;
+    s_last_visible  = visible;
+
+    /* 切换到对应的设置界面 */
     view_osc_toolbar_switch_view(selected);
 
-    // 更新可见状态
-    bool visible = model_osc_toolbar_get_visible();
+    /* 更新可见状态 */
     view_osc_toolbar_set_visible(visible);
 }
 

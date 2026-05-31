@@ -79,15 +79,23 @@ void view_osc_navigation_init(lv_obj_t * screen)
 
 /**
  * 更新示波器导航栏视图
+ *
+ * 加 selected guard:set_selected 内部对 4 个按钮 set_style_border_color +
+ * set_style_text_color,LVGL 9 即使颜色没变也会 invalidate.加 guard 后只在
+ * selected 真变化时才重设按钮样式. visible 已有原 guard,保留.
  */
 void view_osc_navigation_update(void)
 {
+    static osc_toolbar_t s_last_selected = (osc_toolbar_t)-1;
+    static bool          s_first_run     = true;
 
     // 获取当前选中的选项
     osc_toolbar_t selected = model_osc_toolbar_get_selected();
-
-    view_osc_navigation_set_selected(selected);
-
+    if (s_first_run || selected != s_last_selected) {
+        s_first_run     = false;
+        s_last_selected = selected;
+        view_osc_navigation_set_selected(selected);
+    }
 
     // 更新可见状态
     static bool last_visible = false;

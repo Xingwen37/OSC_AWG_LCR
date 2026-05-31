@@ -55,11 +55,15 @@ bool awg_data_get_ch_enabled(ui_channel_t ch)
     bool v; UI_LOCK(); v = s_state.ch_enabled[ch]; UI_UNLOCK(); return v;
 }
 
-/* ---------- setter ---------- */
+/* ---------- setter ----------
+ * 全部加 "值未变直接 return" 短路:无脑 bump version 会让监听这个 group 的
+ * view update_cb 每 100 ms 跑一次 set_text/style 路径,UI 线程被持续重画.
+ * 与 osc_data setter (osc_data.c::141) 风格一致. */
 void awg_data_set_data(ui_channel_t ch, awg_param_t idx, float value)
 {
     if (ch >= 2 || idx >= AWG_PARAM_COUNT) return;
     UI_LOCK();
+    if (s_state.data[ch][idx] == value) { UI_UNLOCK(); return; }
     s_state.data[ch][idx] = value;
     s_state.version++;
     UI_UNLOCK();
@@ -69,6 +73,7 @@ void awg_data_set_wave_type(ui_channel_t ch, awg_wave_type_t wave_type)
 {
     if (ch >= 2) return;
     UI_LOCK();
+    if (s_state.wave_type[ch] == wave_type) { UI_UNLOCK(); return; }
     s_state.wave_type[ch] = wave_type;
     s_state.version++;
     UI_UNLOCK();
@@ -78,6 +83,7 @@ void awg_data_set_ch_enabled(ui_channel_t ch, bool enabled)
 {
     if (ch >= 2) return;
     UI_LOCK();
+    if (s_state.ch_enabled[ch] == enabled) { UI_UNLOCK(); return; }
     s_state.ch_enabled[ch] = enabled;
     s_state.version++;
     UI_UNLOCK();
@@ -86,6 +92,7 @@ void awg_data_set_ch_enabled(ui_channel_t ch, bool enabled)
 void awg_data_set_selected_channel(ui_channel_t ch)
 {
     UI_LOCK();
+    if (s_state.selected_channel == ch) { UI_UNLOCK(); return; }
     s_state.selected_channel = ch;
     s_state.version++;
     UI_UNLOCK();
