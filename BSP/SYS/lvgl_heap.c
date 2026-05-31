@@ -15,6 +15,12 @@
  * builtin, just with the pool sized by the linker rather than baked into
  * a #define. The 256 KiB cap traps overflow at link time rather than at
  * runtime.
+ *
+ * Bookkeeping uses TLSF's own block_size measurement (with internal overhead)
+ * so cur_used/max_used reflect actual pool consumption — what determines
+ * whether the next malloc fits. Earlier version tracked requested size only
+ * and never subtracted on free, so cur_used was a meaningless monotonically-
+ * increasing counter (saw 2.26 GB after 5 minutes during cursor drag testing).
  */
 
 #include "lvgl.h"
@@ -22,14 +28,19 @@
 /* lv_tlsf.h forward-declares its API but is gated under LV_USE_STDLIB_MALLOC
  * == LV_STDLIB_BUILTIN, so we can't include it directly. The functions
  * themselves are still compiled (lv_tlsf.c is unconditional), so just declare
- * the bits we need here. Signatures must match lv_tlsf.h exactly. */
+ * the bits we need here. Signatures must match lv_tlsf.h / lv_tlsf.c exactly
+ * — return-type mismatches compile but quietly drop the value (ARM ABI puts
+ * return in r0, caller discards if declared void). */
 typedef void * lv_tlsf_t;
 typedef void * lv_pool_t;
 extern lv_tlsf_t lv_tlsf_create_with_pool(void * mem, size_t bytes);
 extern void      lv_tlsf_destroy(lv_tlsf_t tlsf);
 extern void *    lv_tlsf_malloc(lv_tlsf_t tlsf, size_t bytes);
 extern void *    lv_tlsf_realloc(lv_tlsf_t tlsf, void * ptr, size_t size);
-extern void      lv_tlsf_free(lv_tlsf_t tlsf, void * ptr);
+/* lv_tlsf_free returns the freed block size (incl. TLSF overhead).
+ * lv_tlsf_block_size queries the same metric for an allocated pointer. */
+extern size_t    lv_tlsf_free(lv_tlsf_t tlsf, const void * ptr);
+extern size_t    lv_tlsf_block_size(void * ptr);
 extern int       lv_tlsf_check(lv_tlsf_t tlsf);
 
 extern uint8_t _lvgl_heap_start[];
@@ -58,7 +69,7 @@ void * lv_malloc_core(size_t size)
 {
     void * p = lv_tlsf_malloc(lv_heap_tlsf, size);
     if (p) {
-        lv_heap_cur_used += size;
+        lv_heap_cur_used += lv_tlsf_block_size(p);
         if (lv_heap_cur_used > lv_heap_max_used) lv_heap_max_used = lv_heap_cur_used;
     }
     return p;
@@ -66,20 +77,33 @@ void * lv_malloc_core(size_t size)
 
 void * lv_realloc_core(void * p, size_t new_size)
 {
-    return lv_tlsf_realloc(lv_heap_tlsf, p, new_size);
+    /* Subtract old block first; TLSF may relocate the block, so query
+     * before the call. If realloc returns the same pointer, block size
+     * may still change (TLSF can grow/shrink in place). */
+    size_t old_block = (p != NULL) ? lv_tlsf_block_size(p) : 0;
+    void * np = lv_tlsf_realloc(lv_heap_tlsf, p, new_size);
+    if (np != NULL) {
+        lv_heap_cur_used -= old_block;
+        lv_heap_cur_used += lv_tlsf_block_size(np);
+        if (lv_heap_cur_used > lv_heap_max_used) lv_heap_max_used = lv_heap_cur_used;
+    } else if (new_size == 0 && p != NULL) {
+        /* realloc(p, 0) is equivalent to free(p) per LVGL semantics. */
+        lv_heap_cur_used -= old_block;
+    }
+    /* On allocation failure (np == NULL && new_size > 0), the original
+     * block survives, so cur_used stays as-is. */
+    return np;
 }
 
 void lv_free_core(void * p)
 {
-    lv_tlsf_free(lv_heap_tlsf, p);
+    if (p == NULL) return;
+    size_t freed = lv_tlsf_free(lv_heap_tlsf, p);
+    lv_heap_cur_used -= freed;
 }
 
 void lv_mem_monitor_core(lv_mem_monitor_t * mon_p)
 {
-    /* Best-effort: TLSF doesn't expose total free in O(1); report what we
-     * track. cur_used/max_used grow on malloc but we don't subtract on free
-     * (TLSF doesn't tell us the freed block size cheaply), so cur_used is
-     * an upper bound. Good enough for "is heap getting near full" telemetry. */
     lv_memzero(mon_p, sizeof(lv_mem_monitor_t));
     mon_p->total_size = lv_heap_total;
     mon_p->used_cnt   = (uint32_t)lv_heap_cur_used;
