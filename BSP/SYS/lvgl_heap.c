@@ -98,7 +98,12 @@ void * lv_realloc_core(void * p, size_t new_size)
 void lv_free_core(void * p)
 {
     if (p == NULL) return;
-    size_t freed = lv_tlsf_free(lv_heap_tlsf, p);
+    /* lv_tlsf_block_size 走 block_size() 屏蔽掉 free/prev_free flag bits,
+     * lv_tlsf_free 的返回值是 block->size 原始字段(带 flag bits,大 1-2 B).
+     * 用 block_size 才能和 lv_malloc_core 里加进去的值精确匹配,否则每次
+     * free 多减 1-2 字节,跑几分钟会让 lv_heap_cur_used 下溢到 0xFFFFFFFE. */
+    size_t freed = lv_tlsf_block_size(p);
+    lv_tlsf_free(lv_heap_tlsf, p);
     lv_heap_cur_used -= freed;
 }
 
