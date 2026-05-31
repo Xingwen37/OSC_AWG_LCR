@@ -155,12 +155,14 @@ void sys_mpu_config(void)
     attr.Attributes = INNER_OUTER(MPU_NOT_CACHEABLE);
     HAL_MPU_ConfigMemoryAttributes(&attr);
 
-    /* Region 0: HyperRAM 32 MB @ 0x90000000. */
+    /* Region 0: HyperRAM 16 MiB @ 0x90000000 (链接脚本 EXTRAM LENGTH 同步).
+     * 板上物理 32 MiB,但 EXTRAM 只用前 16 MiB,后 16 MiB 落 M55 默认 attr.
+     * 后期扩段时同步更新 LimitAddress 与 ld 文件 LENGTH. */
     region.Enable           = MPU_REGION_ENABLE;
     region.Number           = MPU_REGION_NUMBER0;
     region.AttributesIndex  = MPU_ATTRIBUTES_NUMBER0;
     region.BaseAddress      = 0x90000000;
-    region.LimitAddress     = 0x90FFFFFF;     /* inclusive, 16 MB physical */
+    region.LimitAddress     = 0x90FFFFFF;     /* inclusive, 16 MiB */
     region.AccessPermission = MPU_REGION_ALL_RW;
     region.DisableExec      = MPU_INSTRUCTION_ACCESS_DISABLE;
     region.IsShareable      = MPU_ACCESS_NOT_SHAREABLE;
