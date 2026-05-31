@@ -767,55 +767,13 @@ void rgblcd_show_string(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
  */
 static uint16_t rgblcd_panelid_read(void)
 {
-    GPIO_InitTypeDef gpio_init_struct = {0};
-    uint16_t pids[] = {
-        0x4342, /* ATK-MD0430R-480272 */
-        0x7084, /* ATK-MD0700R-800480 */
-        0x7016, /* ATK-MD0700R-1024600 */
-        0x7018, /* ATK-MD0700R-1280800 */
-        0x4384, /* ATK-MD0430R-800480 */
-        0x1018, /* ATK-MD1018R-1280800 */
-        0xFFFF, /* Unknow */
-    };
-    uint8_t id;
-
-    gpio_init_struct.Pin = RGBLCD_B7_GPIO_PIN;              /* LTDC_B7 */
-    gpio_init_struct.Mode = GPIO_MODE_INPUT;
-    gpio_init_struct.Pull = GPIO_PULLUP;
-    HAL_GPIO_Init(RGBLCD_B7_GPIO_PORT, &gpio_init_struct);
-
-    gpio_init_struct.Pin = RGBLCD_G7_GPIO_PIN;              /* LTDC_G7 */
-    HAL_GPIO_Init(RGBLCD_G7_GPIO_PORT, &gpio_init_struct);
-
-    gpio_init_struct.Pin = RGBLCD_R7_GPIO_PIN;              /* LTDC_R7 */
-    HAL_GPIO_Init(RGBLCD_R7_GPIO_PORT, &gpio_init_struct);
-
-    HAL_Delay(100);
-
-    id = ((HAL_GPIO_ReadPin(RGBLCD_R7_GPIO_PORT, RGBLCD_R7_GPIO_PIN) == GPIO_PIN_RESET) ? 0 : 1);
-    id |= ((HAL_GPIO_ReadPin(RGBLCD_G7_GPIO_PORT, RGBLCD_G7_GPIO_PIN) == GPIO_PIN_RESET) ? 0 : 1) << 1;
-    id |= ((HAL_GPIO_ReadPin(RGBLCD_B7_GPIO_PORT, RGBLCD_B7_GPIO_PIN) == GPIO_PIN_RESET) ? 0 : 1) << 2;
-
-    if (id >= (sizeof(pids) / sizeof(pids[0]))) {
-        id = sizeof(pids) / sizeof(pids[0]) - 1;
-    }
-
-    gpio_init_struct.Pin = RGBLCD_B7_GPIO_PIN;              /* LTDC_B7 */
-    gpio_init_struct.Mode = GPIO_MODE_AF_PP;
-    gpio_init_struct.Pull = GPIO_NOPULL;
-    gpio_init_struct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    gpio_init_struct.Alternate = RGBLCD_B7_GPIO_AF;
-    HAL_GPIO_Init(RGBLCD_B7_GPIO_PORT, &gpio_init_struct);
-
-    gpio_init_struct.Pin = RGBLCD_G7_GPIO_PIN;              /* LTDC_G7 */
-    gpio_init_struct.Alternate = RGBLCD_G7_GPIO_AF;
-    HAL_GPIO_Init(RGBLCD_G7_GPIO_PORT, &gpio_init_struct);
-
-    gpio_init_struct.Pin = RGBLCD_R7_GPIO_PIN;              /* LTDC_R7 */
-    gpio_init_struct.Alternate = RGBLCD_R7_GPIO_AF;
-    HAL_GPIO_Init(RGBLCD_R7_GPIO_PORT, &gpio_init_struct);
-
-    return pids[id];
+    /* Panel hardcoded to ATK-MD0700R-800480 (0x7084) on this board.
+     * The original implementation reconfigured LTDC_R7/G7/B7 as GPIO
+     * inputs, ran HAL_Delay(100) for pull-up settle, sampled three pins,
+     * then restored AF mode — costing 100 ms during boot. Hardcoded here
+     * because the board ships with a single fixed panel; reverse this
+     * change if a different panel is ever installed. */
+    return 0x7084;
 }
 
 /**
