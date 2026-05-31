@@ -101,7 +101,13 @@
         #define LV_DRAW_SW_CIRCLE_CACHE_SIZE 4
     #endif
 
-    #define LV_USE_DRAW_SW_ASM     LV_DRAW_SW_ASM_NONE
+    #define LV_USE_DRAW_SW_ASM     LV_DRAW_SW_ASM_HELIUM
+    /* Use Arm-2D as the Helium backend implementation. The LVGL header
+     * lv_blend_helium.h pulls in lv_blend_arm2d.h, which only activates
+     * its Helium codepaths when this is set to 1 AND __ARM_FEATURE_MVE
+     * is defined by the compiler (see Appli/CMakeLists.txt — removing
+     * -mfpu=fpv5-d16 is what enables that feature macro on cortex-m55). */
+    #define LV_USE_DRAW_ARM2D_SYNC 1
 #endif
 
 /* All vendor GPU draw units off — files were trimmed from src/draw/. */

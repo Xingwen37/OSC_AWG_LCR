@@ -23,7 +23,12 @@ message("Build type: " ${CMAKE_BUILD_TYPE})
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 
 # Compiler options
-set(STM32_MCU_FLAGS  "-mcpu=cortex-m55 -mfpu=fpv5-d16 -mfloat-abi=hard -mcmse " )
+# -mcpu=cortex-m55 default-enables MVE.fp + MVE.1 (Helium SIMD).
+# Explicitly setting -mfpu=fpv5-d16 SUPPRESSES MVE — only standard FPv5
+# scalar FPU survives. Removed so __ARM_FEATURE_MVE is defined and Arm-2D's
+# Helium codepaths activate. The default cortex-m55 FPU configuration
+# already provides FPv5 + MVE.fp, so we don't lose scalar FP capability.
+set(STM32_MCU_FLAGS  "-mcpu=cortex-m55 -mfloat-abi=hard -mcmse " )
 
 #Linker options
 # Debug:   Load-and-Run from internal RAM, data in external XSPI1 RAM
@@ -146,6 +151,53 @@ set_source_files_properties(
     PROPERTIES COMPILE_DEFINITIONS "LV_USE_STDLIB_MALLOC=LV_STDLIB_BUILTIN"
 )
 
+# Arm-2D — ARM official Helium SIMD acceleration library. Vendored under
+# vendor/Arm-2D/ at v1.2.6. Used by LVGL's Helium blend backend
+# (lv_blend_helium.h includes lv_blend_arm2d.h, gated by LV_USE_DRAW_ARM2D_SYNC).
+# A user-supplied arm_2d_cfg.h is required by arm_2d_features.h; we copied
+# Library/Include/template/arm_2d_cfg.h to Library/Include/arm_2d_cfg.h
+# so the bare `#include "arm_2d_cfg.h"` resolves on this include path.
+set(ARM2D_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/Arm-2D")
+file(GLOB_RECURSE ARM2D_SOURCES CONFIGURE_DEPENDS
+     "${ARM2D_ROOT}/Library/Source/*.c")
+
+# Arm-2D's Helium codepaths (e.g. __arm_2d_utils_helium.h, __arm_2d_paving_helium.h)
+# rely on implicit conversions between MVE vector types of equal bit-width
+# (uint16x8_t ↔ uint32x4_t ↔ int8x16_t etc.). armclang accepts these by default;
+# GCC 14 rejects them under strict ACLE rules. -flax-vector-conversions tells
+# GCC to allow them, which is the documented escape hatch for vendor code that
+# predates GCC's strictness. Apply ONLY to Arm-2D sources to keep the rest of
+# the build under strict checking.
+set_source_files_properties(${ARM2D_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-flax-vector-conversions")
+
+# CMSIS-DSP — Arm-2D's __arm_2d_math.h unconditionally includes arm_math.h
+# from CMSIS-DSP for fixed-point helpers. Vendored under vendor/CMSIS-DSP/
+# at v1.17.0. Most CMSIS-DSP symbols Arm-2D touches are __STATIC_FORCEINLINE
+# in headers, but Arm-2D's transform path links against arm_sin_q31 /
+# arm_cos_q31 / arm_sin_f32 / arm_cos_f32 from FastMathFunctions, which
+# need the fixed sin/cos lookup tables in CommonTables.
+# arm_dsp_config.h was copied from Testing/ to Include/ to satisfy
+# arm_math_types.h.
+#
+# Excluded from compilation:
+#   *_f16 / *F16 — require __fp16 / _Float16 not enabled in our toolchain
+#   arm_vexp_*  / arm_vlog_*  — vendor-specific vector exp/log helpers
+#                              not needed by Arm-2D and bring in extra
+#                              headers we'd otherwise have to vendor.
+#   CommonTables.c / FastMathFunctions.c — "all-in-one" #include aggregators
+#                              that duplicate symbols already in the per-
+#                              function .c files we glob.
+# *.c files NOT used by Arm-2D will be stripped by --gc-sections.
+set(CMSIS_DSP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/CMSIS-DSP")
+file(GLOB CMSIS_DSP_FAST_MATH CONFIGURE_DEPENDS
+     "${CMSIS_DSP_ROOT}/Source/FastMathFunctions/*.c")
+file(GLOB CMSIS_DSP_TABLES CONFIGURE_DEPENDS
+     "${CMSIS_DSP_ROOT}/Source/CommonTables/*.c")
+list(FILTER CMSIS_DSP_FAST_MATH EXCLUDE REGEX "_f16\\.c$|F16\\.c$|arm_vexp_|arm_vlog_|arm_vinverse_|/FastMathFunctions\\.c$")
+list(FILTER CMSIS_DSP_TABLES    EXCLUDE REGEX "_f16\\.c$|F16\\.c$|/CommonTables\\.c$")
+set(CMSIS_DSP_SOURCES ${CMSIS_DSP_FAST_MATH} ${CMSIS_DSP_TABLES})
+
 # LVGL porting layer — project-owned, lives under Appli/UserLVGLPort/.
 # Previously sourced from lvgl-release-v9.0/examples/porting/, but those are
 # upstream templates living under a directory excluded from version control
@@ -165,12 +217,16 @@ set(USER_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../User_UI")
 file(GLOB_RECURSE USER_UI_SOURCES CONFIGURE_DEPENDS "${USER_UI_DIR}/*.c")
 
 # Add include paths
+# Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${BSP_INCLUDE_DIRS}
     ${LVGL_CONF}
     ${LVGL_ROOT}
     ${LVGL_PORT_DIR}
     ${USER_UI_DIR}
+    ${ARM2D_ROOT}/Library/Include
+    ${CMSIS_DSP_ROOT}/Include
+    ${CMSIS_DSP_ROOT}/PrivateInclude
 )
 
 # Add sources to executable
@@ -179,6 +235,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${LVGL_SOURCES}
     ${LVGL_PORT_SOURCES}
     ${USER_UI_SOURCES}
+    ${ARM2D_SOURCES}
+    ${CMSIS_DSP_SOURCES}
 )
 
 # Link directories setup
