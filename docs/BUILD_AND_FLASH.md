@@ -278,6 +278,23 @@ XSPI1(可以在 `USER CODE BEGIN 1` 块里做)。
 install 步骤。空串被丢失后,ExternalProject 会跑默认的 `ninja install`,但 Appli 没有
 install target,build 失败。这是 CMake list 类型的固有限制,wrapper 思路走不通。
 
+### 陷阱 7:HyperRAM region 必须保持 Non-Cacheable(EXTRAM cache 是死路)
+
+**症状**:把 `BSP/SYS/sys.c::sys_mpu_config()` 里 0x90000000 起 32 MiB region 改成 Normal
+Write-Back Cacheable + RW-Allocate 后,UI 启动看似正常,**第一次进入 `lv_timer_handler()`
+时 BusFault**。CFSR=0x8200 (PRECISERR + BFARVALID),BFAR=0x1C(NULL+offset 一类的小地址)。
+
+**原因**:STM32N6 的 XSPI memory-mapped HyperRAM region 不能正确处理 M55 D-cache eviction
+时可能产生的某些总线事务(推测是 partial cache-line write burst,HyperBus 协议要求固定边界
+的整线 transaction,sub-line write 触发总线响应失败)。
+
+**修复**:保持 `INNER_OUTER(MPU_NOT_CACHEABLE)`(默认)。如果想加速 LVGL 堆访问,**只能从
+LVGL 端做**:partial buffer 改放内部 RAM(已实施)、把热数据 alloc 进内部 RAM 池。
+
+**注意**:这个陷阱已在 `BSP/SYS/sys.c` 注释里记录。任何人想让 EXTRAM 走 cache 之前,先看
+那段注释 + `docs/superpowers/specs/2026-05-31-startup-time-optimization-design.md` 的
+"第 5 项 — FAILED" 段。两个地方都明确写了"不可行 + 现象 + 根因"。
+
 ---
 
 ## Troubleshooting

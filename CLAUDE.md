@@ -284,6 +284,14 @@ files are also regenerated (header says "Do not modify"); the top-level `CMakeLi
   xPack OpenOCD 0.12.0-7 one-time setup, launch.json launch-sequence walkthrough, the N6
   software-breakpoint leak trap, troubleshooting. ST-LINK GDB Server 7.13.0 is not viable
   on this chip in our environment — see DEBUG.md for the dead-ends we ruled out.
+- `docs/ARCHITECTURE_DISPLAY_STACK.md` — why the display stack is shaped the way it is
+  (PARTIAL + DMA2D + internal-RAM partial buffer + Helium MVE via Arm-2D), what was tried
+  and rejected (EXTRAM Cacheable, deferred peripheral init), and the checklist before
+  changing anything in this area.
+- `docs/superpowers/specs/2026-05-31-startup-time-optimization-design.md` +
+  `docs/superpowers/plans/2026-05-31-startup-time-optimization.md` — full record of the
+  startup-time optimization work including the failed Task 6 (HyperRAM Cacheable) for
+  posterity.
 - `开发流程 Step-by-Step _ 正点原子在线文档.html` — Alientek's official ATK-CNN647B tutorial
   (CubeIDE-flavored; we use VS Code + CubeCLT instead, but the linker scripts and signing
   flow translate directly).
