@@ -125,20 +125,19 @@ void sys_delay_us(uint32_t us)
 }
 
 /**
- * @brief   配置 MPU（Debug 路径专用）
+ * @brief   配置 MPU
  *
- * Release 路径下 FSBL 会先把 HyperRAM (0x90000000+) 标成 Normal Non-Cacheable，
- * 让 LTDC 通过 AXI 总线读到的 framebuffer 跟 CPU 写的内容一致。Debug 路径没
- * FSBL，M55 默认把 0x80000000-0xDFFFFFFF 当成 Normal Cacheable Write-Back —
- * CPU 写 framebuffer 进 D-cache 不下到 HyperRAM，LTDC 读到的是 cache 之外的
- * 旧数据 → 屏幕白屏 / 残影。
+ * M55 默认 attribute map 把 0x80000000-0xDFFFFFFF（含 0x90000000 HyperRAM）
+ * 标成 Normal Cacheable Write-Back。CPU 写 framebuffer 进 D-cache 不下到
+ * HyperRAM，LTDC 通过 AXI 读到的是旧数据 → 屏幕白屏 / 残影。
  *
- * 这里只配一条 region：把 0x90000000 起 32 MB 标成 Normal Non-Cacheable，
- * 覆盖 LTDC framebuffer + LVGL 双 buffer + LVGL TLSF heap 全部 EXTRAM 内容。
- * 其他地址沿用 background map（PRIVDEFENA = 1），所以代码段 / SRAM 仍保持
- * 默认 cacheable 属性，性能不受影响。
+ * 这里把 0x90000000 起 32 MB 标成 Normal Non-Cacheable，覆盖 LTDC framebuffer
+ * + LVGL 双 buffer + LVGL TLSF heap 的全部 EXTRAM 内容。其他地址沿用 background
+ * map（PRIVDEFENA = 1），所以代码段 / SRAM 仍保持默认 cacheable，性能不受影响。
+ *
+ * Debug 和 Release 都必须调用：FSBL 不会替应用配 MPU。
  */
-void sys_mpu_config_debug(void)
+void sys_mpu_config(void)
 {
     MPU_Region_InitTypeDef region = {0};
     MPU_Attributes_InitTypeDef attr = {0};

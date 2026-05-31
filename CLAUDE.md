@@ -206,9 +206,10 @@ files are also regenerated (header says "Do not modify"); the top-level `CMakeLi
   `dma2d.c`, `tim.c`, `usart.c`, `xspi.c`, `xspim.c`, `sdmmc.c`). After peripheral init, `main()`
   brings up the display stack (see below) and then the main loop pumps `lv_timer_handler()`.
   Several Debug-only steps in `main()` are guarded by `#ifdef DEBUG` because they're FSBL's job in
-  Release: `sys_clock_config_debug()` / `sys_mpu_config_debug()` (PLL + marking HyperRAM
-  non-cacheable so LTDC sees CPU framebuffer writes), `HyperRAM_Init` + memory-mapped enable, and
-  zeroing `.EXTRAM`. Don't move these outside the guard.
+  Release: `sys_clock_config_debug()` (PLL), `HyperRAM_Init` + memory-mapped enable, and zeroing
+  `.EXTRAM`. Don't move these outside the guard. `sys_mpu_config()` (HyperRAM marked non-cacheable
+  so LTDC sees CPU framebuffer writes) runs in **both** Debug and Release — FSBL doesn't configure
+  MPU for the application, and skipping it leaves the screen white.
 - **Display + GUI stack** (the bulk of current development):
   - **RGB LCD** driven by **LTDC** (framebuffer in HyperRAM at `0x90000000`) + **DMA2D**.
     `rgblcd_init()` (BSP) sets up the panel; `rgblcd_color_fill()` is LVGL's flush target.

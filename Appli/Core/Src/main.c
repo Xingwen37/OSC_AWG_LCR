@@ -105,20 +105,16 @@ int main(void)
   /* Enable I-Cache---------------------------------------------------------*/
   SCB_EnableICache();
 
-  /* Configure MPU before enabling D-Cache (Debug path only).
+  /* Configure MPU before enabling D-Cache.
    *
-   * Release: FSBL has already configured MPU + caches. Re-doing it here
-   * could collide.
+   * M55 default attribute map marks 0x80000000-0xDFFFFFFF — including HyperRAM
+   * at 0x90000000 — as Normal Cacheable Write-Back. CPU writes to the LTDC
+   * framebuffer go into D-cache and never reach HyperRAM until a clean; LTDC
+   * scans HyperRAM via AXI and sees stale data → screen stays blank/white.
+   * Mark the HyperRAM region Non-Cacheable so CPU writes go straight through.
    *
-   * Debug: M55 default attribute map marks 0x80000000-0xDFFFFFFF — i.e.
-   * including HyperRAM at 0x90000000 — as Normal Cacheable Write-Back.
-   * That means CPU writes to the LTDC framebuffer go into D-cache and
-   * never reach HyperRAM until a clean; LTDC scans HyperRAM via AXI and
-   * sees stale data → screen stays blank/white. Mark the HyperRAM region
-   * Non-Cacheable so CPU writes go straight through to physical memory. */
-#ifdef DEBUG
-  sys_mpu_config_debug();
-#endif
+   * Debug and Release both need this — FSBL doesn't configure MPU for us. */
+  sys_mpu_config();
 
   /* Enable D-Cache---------------------------------------------------------*/
   SCB_EnableDCache();
