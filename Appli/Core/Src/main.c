@@ -41,6 +41,7 @@
 #include "lv_port_indev.h"
 #include "lvgl.h"
 #include "ui_app.h"
+#include "tp_reset.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -152,6 +153,12 @@ int main(void)
   MX_USART2_UART_Init();
   SystemIsolation_Config();
   /* USER CODE BEGIN 2 */
+  /* Kick off touch IC reset pulse NOW so the 100ms settle window overlaps
+   * with rgblcd_init / lv_init / lv_port_disp_init below; tp_init() (called
+   * from lv_port_indev_init) blocks on tp_reset_pulse_wait() if the window
+   * hasn't elapsed by then. */
+  tp_reset_pulse_begin();
+
   HAL_GPIO_WritePin(GPIOG, GPIO_PIN_10, GPIO_PIN_SET);
 
   /* HyperRAM (XSPI1) memory-mapped enable.

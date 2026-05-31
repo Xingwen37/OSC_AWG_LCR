@@ -24,6 +24,7 @@
 #include "ctiic.h"
 #include "gt9xxx.h"
 #include "../SYS/sys.h"
+#include "tp_reset.h"
 
 
 /* 注意: 除了GT9271支持10点触摸之外, 其他触摸芯片只支持 5点触摸 */
@@ -99,35 +100,18 @@ uint8_t gt9xxx_init(void)
     GPIO_InitTypeDef gpio_init_struct;
     uint8_t temp[5];
 
-    GT9XXX_RST_GPIO_CLK_ENABLE();   /* RST引脚时钟使能 */
-    GT9XXX_INT_GPIO_CLK_ENABLE();   /* INT引脚时钟使能 */
+    /* RST pulse + GPIO config performed up-front by tp_reset_pulse_begin()
+     * in main(). We still need to switch INT to floating input here (vendor
+     * does this AFTER the reset settle) and ensure the I2C bus is up. */
+    ct_iic_init();
+    tp_reset_pulse_wait();
 
-    gpio_init_struct.Pin = GT9XXX_RST_GPIO_PIN;
-    gpio_init_struct.Mode = GPIO_MODE_OUTPUT_PP;            /* 推挽输出 */
-    gpio_init_struct.Pull = GPIO_PULLUP;                    /* 上拉 */
-    gpio_init_struct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;     /* 高速 */
-    HAL_GPIO_Init(GT9XXX_RST_GPIO_PORT, &gpio_init_struct); /* 初始化RST引脚 */
-
+    /* INT to floating input — different pull from tp_reset_pulse_begin. */
     gpio_init_struct.Pin = GT9XXX_INT_GPIO_PIN;
-    gpio_init_struct.Mode = GPIO_MODE_INPUT;                /* 输入 */
-    gpio_init_struct.Pull = GPIO_PULLUP;                    /* 上拉 */
-    gpio_init_struct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;     /* 高速 */
-    HAL_GPIO_Init(GT9XXX_INT_GPIO_PORT, &gpio_init_struct); /* 初始化INT引脚 */
-
-    ct_iic_init();      /* 初始化电容屏的I2C总线 */
-    GT9XXX_RST(0);      /* 复位 */
-    HAL_Delay(10);
-    GT9XXX_RST(1);      /* 释放复位 */
-    HAL_Delay(10);
-
-    /* INT引脚模式设置, 输入模式, 浮空输入 */
-    gpio_init_struct.Pin = GT9XXX_INT_GPIO_PIN;
-    gpio_init_struct.Mode = GPIO_MODE_INPUT;                /* 输入 */
-    gpio_init_struct.Pull = GPIO_NOPULL;                    /* 不带上下拉，浮空模式 */
-    gpio_init_struct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;     /* 高速 */
-    HAL_GPIO_Init(GT9XXX_INT_GPIO_PORT, &gpio_init_struct); /* 初始化INT引脚 */
-
-    HAL_Delay(100);
+    gpio_init_struct.Mode = GPIO_MODE_INPUT;
+    gpio_init_struct.Pull = GPIO_NOPULL;
+    gpio_init_struct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    HAL_GPIO_Init(GT9XXX_INT_GPIO_PORT, &gpio_init_struct);
     gt9xxx_rd_reg(GT9XXX_PID_REG, temp, 4); /* 读取触摸IC的ID */
     temp[4] = 0;
 

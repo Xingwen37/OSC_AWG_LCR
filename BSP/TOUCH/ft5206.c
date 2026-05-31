@@ -24,6 +24,7 @@
 #include "ctiic.h"
 #include "ft5206.h"
 #include "../SYS/sys.h"
+#include "tp_reset.h"
 
 
 /**
@@ -108,10 +109,9 @@ uint8_t ft5206_init(void)
     HAL_GPIO_Init(FT5206_INT_GPIO_PORT, &gpio_init_struct); /* 初始化INT引脚 */
 
     ct_iic_init();      /* 初始化电容屏的I2C总线 */
-    FT5206_RST(0);      /* 复位 */
-    HAL_Delay(20);
-    FT5206_RST(1);      /* 释放复位 */
-    HAL_Delay(50);
+    /* RST pulse + 100ms settle is performed up-front by tp_reset_pulse_begin()
+     * in main(); this call only blocks if the settle window is still open. */
+    tp_reset_pulse_wait();
     temp[0] = 0;
     ft5206_wr_reg(FT5206_DEVIDE_MODE, temp, 1); /* 进入正常操作模式 */
     ft5206_wr_reg(FT5206_ID_G_MODE, temp, 1);   /* 查询模式 */
