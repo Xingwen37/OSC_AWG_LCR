@@ -127,13 +127,17 @@ void sys_delay_us(uint32_t us)
 /**
  * @brief   配置 MPU
  *
- * M55 默认 attribute map 把 0x80000000-0xDFFFFFFF（含 0x90000000 HyperRAM）
- * 标成 Normal Cacheable Write-Back。CPU 写 framebuffer 进 D-cache 不下到
- * HyperRAM，LTDC 通过 AXI 读到的是旧数据 → 屏幕白屏 / 残影。
+ * 把 0x90000000 起 32 MB 标成 Normal Write-Back Cacheable + RW-Allocate,
+ * 让 CPU 访问 HyperRAM (LVGL 堆、未来 ADC buffer) 走 D-cache 快路径。
+ * 软件需要维护一致性:
+ *   - DMA2D 写 HyperRAM 后 → SCB_InvalidateDCache_by_Addr 让 CPU 读到新数据
+ *     (rgblcd_fill / rgblcd_color_fill / lv_port_disp::disp_flush 已配套)
+ *   - LTDC 走 AXI 不经过 cache,但若 CPU 之前写过 framebuffer 必须先
+ *     SCB_CleanDCache_by_Addr (PARTIAL 模式下 LVGL 不直接写 framebuffer,
+ *     仅 DMA2D 写,自动满足)
  *
- * 这里把 0x90000000 起 32 MB 标成 Normal Non-Cacheable，覆盖 LTDC framebuffer
- * + LVGL 双 buffer + LVGL TLSF heap 的全部 EXTRAM 内容。其他地址沿用 background
- * map（PRIVDEFENA = 1），所以代码段 / SRAM 仍保持默认 cacheable，性能不受影响。
+ * 其他地址沿用 background map (PRIVDEFENA = 1),所以代码段 / SRAM
+ * 仍保持默认 cacheable,性能不受影响。
  *
  * Debug 和 Release 都必须调用：FSBL 不会替应用配 MPU。
  */
@@ -144,9 +148,10 @@ void sys_mpu_config(void)
 
     HAL_MPU_Disable();
 
-    /* Attribute 0: Normal, Inner+Outer Non-Cacheable. */
+    /* Attribute 0: Normal, Inner+Outer Write-Back, Non-Transient,
+     * Read+Write allocate. */
     attr.Number     = MPU_ATTRIBUTES_NUMBER0;
-    attr.Attributes = INNER_OUTER(MPU_NOT_CACHEABLE);
+    attr.Attributes = INNER_OUTER(MPU_WRITE_BACK | MPU_NON_TRANSIENT | MPU_RW_ALLOCATE);
     HAL_MPU_ConfigMemoryAttributes(&attr);
 
     /* Region 0: HyperRAM 32 MB @ 0x90000000. */
