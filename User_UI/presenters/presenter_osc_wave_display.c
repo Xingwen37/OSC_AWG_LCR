@@ -145,7 +145,26 @@ static void osc_cursor_line_pressing_cb(lv_event_t *e)
      *     → obj 下边贴父上边、水平居中、再加偏移
      *     → set_pos((parent_w - obj_w)/2 + x_ofs, y_ofs - obj_h)
      * obj_w/h 在创建期定型(line set_points 已固定,label 受文本/字体)
-     * 但每帧 get_width/height 仅读取缓存的 ext_draw_size,不走 layout. */
+     * 但每帧 get_width/height 仅读取缓存的 ext_draw_size,不走 layout.
+     *
+     * 闪烁修复:set_pos 内部会对 line/label 的 旧+新 各 invalidate 一次,
+     * 当旧+新位置不交叠时 LVGL 把它们当成两个独立 dirty rect 分别推送 —
+     * 先把旧位置 partial-by-partial 全擦完(8 个 chunk × 1 ms),再画新
+     * 位置,中间 ~10 ms 屏幕上 cursor 真的不存在,LTDC 扫到这状态 → 拖动
+     * 时看到 cursor "消失一下出现一下".
+     *
+     * 解法:在 set_pos 之前先 lv_obj_invalidate_area 一个覆盖 4 个 bbox
+     * (line 旧/新 + label 旧/新)并集的大矩形.LVGL 的 _lv_inv_area 在
+     * lv_refr.c:291 检测后续 invalidate 是否完全在已有 area 内部,在内部
+     * 就 return 不重复保存 → set_pos 触发的 4 次 invalidate 全被吞进我们
+     * 的大区域,最终 disp->inv_areas[] 只有一个大 rect → 一组 partial
+     * chunk 推完里就完成"擦旧 + 画新",中间状态消失.
+     *
+     * BBOX_PAD 加几个像素余量,保护 line widget 的 ext_draw_size:LVGL
+     * 内部 invalidate 会按 obj.coords + ext_size 扩展,如果我们的大区域
+     * 没盖住 ext 部分,_lv_area_is_in 会返回 false,合并就失败. */
+    const int BBOX_PAD = 8;
+
     if (axis == OSC_AXIS_X) {
         int px = LV_CLAMP(0, rel_x, OSC_WAVE_AREA_W);
 
@@ -156,14 +175,39 @@ static void osc_cursor_line_pressing_cb(lv_event_t *e)
         int label_w = lv_obj_get_width(label);
         int label_h = lv_obj_get_height(label);
 
+        /* 旧位置 */
+        int line_x_old  = lv_obj_get_x(line);
+        int line_y_old  = lv_obj_get_y(line);
+        int label_x_old = lv_obj_get_x(label);
+        int label_y_old = lv_obj_get_y(label);
+
+        /* 新位置 */
+        int line_x_new  = px - line_w;
+        int line_y_new  = (OSC_WAVE_AREA_H - line_h) / 2;
+        int label_x_new = (px - 20) - label_w;
+        int label_y_new = (OSC_WAVE_AREA_H - label_h) / 2;
+
+        /* 4 个 bbox 并集(相对 wave_area) */
+        int x1 = LV_MIN(LV_MIN(line_x_old, line_x_new), LV_MIN(label_x_old, label_x_new));
+        int y1 = LV_MIN(LV_MIN(line_y_old, line_y_new), LV_MIN(label_y_old, label_y_new));
+        int x2 = LV_MAX(LV_MAX(line_x_old + line_w, line_x_new + line_w),
+                        LV_MAX(label_x_old + label_w, label_x_new + label_w));
+        int y2 = LV_MAX(LV_MAX(line_y_old + line_h, line_y_new + line_h),
+                        LV_MAX(label_y_old + label_h, label_y_new + label_h));
+
+        /* 转绝对屏幕坐标 + ext padding */
+        lv_area_t inv_area = {
+            .x1 = wa.x1 + x1 - BBOX_PAD,
+            .y1 = wa.y1 + y1 - BBOX_PAD,
+            .x2 = wa.x1 + x2 + BBOX_PAD,
+            .y2 = wa.y1 + y2 + BBOX_PAD,
+        };
+        lv_obj_invalidate_area(osc_wave_area, &inv_area);
+
         /* line: align(LV_ALIGN_OUT_LEFT_MID, px, 0) */
-        lv_obj_set_pos(line,
-                       px - line_w,
-                       (OSC_WAVE_AREA_H - line_h) / 2);
+        lv_obj_set_pos(line,  line_x_new,  line_y_new);
         /* label: align(LV_ALIGN_OUT_LEFT_MID, px - 20, 0) */
-        lv_obj_set_pos(label,
-                       (px - 20) - label_w,
-                       (OSC_WAVE_AREA_H - label_h) / 2);
+        lv_obj_set_pos(label, label_x_new, label_y_new);
 
         ui_channel_t ch = osc_data_get_selected_channel();
         if (ch >= UI_CH_COUNT) return;
@@ -182,14 +226,39 @@ static void osc_cursor_line_pressing_cb(lv_event_t *e)
         int label_w = lv_obj_get_width(label);
         int label_h = lv_obj_get_height(label);
 
+        /* 旧位置 */
+        int line_x_old  = lv_obj_get_x(line);
+        int line_y_old  = lv_obj_get_y(line);
+        int label_x_old = lv_obj_get_x(label);
+        int label_y_old = lv_obj_get_y(label);
+
+        /* 新位置 */
+        int line_x_new  = (OSC_WAVE_AREA_W - line_w) / 2;
+        int line_y_new  = (OSC_WAVE_AREA_H - slider_equivalent) - line_h;
+        int label_x_new = (OSC_WAVE_AREA_W - label_w) / 2 + (OSC_WAVE_AREA_W - 20);
+        int label_y_new = (OSC_WAVE_AREA_H - slider_equivalent - 20) - label_h;
+
+        /* 4 个 bbox 并集(相对 wave_area) */
+        int x1 = LV_MIN(LV_MIN(line_x_old, line_x_new), LV_MIN(label_x_old, label_x_new));
+        int y1 = LV_MIN(LV_MIN(line_y_old, line_y_new), LV_MIN(label_y_old, label_y_new));
+        int x2 = LV_MAX(LV_MAX(line_x_old + line_w, line_x_new + line_w),
+                        LV_MAX(label_x_old + label_w, label_x_new + label_w));
+        int y2 = LV_MAX(LV_MAX(line_y_old + line_h, line_y_new + line_h),
+                        LV_MAX(label_y_old + label_h, label_y_new + label_h));
+
+        /* 转绝对屏幕坐标 + ext padding */
+        lv_area_t inv_area = {
+            .x1 = wa.x1 + x1 - BBOX_PAD,
+            .y1 = wa.y1 + y1 - BBOX_PAD,
+            .x2 = wa.x1 + x2 + BBOX_PAD,
+            .y2 = wa.y1 + y2 + BBOX_PAD,
+        };
+        lv_obj_invalidate_area(osc_wave_area, &inv_area);
+
         /* line: align(LV_ALIGN_OUT_TOP_MID, 0, OSC_WAVE_AREA_H - slider_equivalent) */
-        lv_obj_set_pos(line,
-                       (OSC_WAVE_AREA_W - line_w) / 2,
-                       (OSC_WAVE_AREA_H - slider_equivalent) - line_h);
+        lv_obj_set_pos(line,  line_x_new,  line_y_new);
         /* label: align(LV_ALIGN_OUT_TOP_MID, OSC_WAVE_AREA_W - 20, OSC_WAVE_AREA_H - slider_equivalent - 20) */
-        lv_obj_set_pos(label,
-                       (OSC_WAVE_AREA_W - label_w) / 2 + (OSC_WAVE_AREA_W - 20),
-                       (OSC_WAVE_AREA_H - slider_equivalent - 20) - label_h);
+        lv_obj_set_pos(label, label_x_new, label_y_new);
 
         ui_channel_t ch = osc_data_get_selected_channel();
         if (ch >= UI_CH_COUNT) return;
