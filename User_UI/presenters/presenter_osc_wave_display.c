@@ -136,10 +136,34 @@ static void osc_cursor_line_pressing_cb(lv_event_t *e)
     int rel_x = (int)p.x - wa.x1;
     int rel_y = (int)p.y - wa.y1;
 
+    /* set_pos 直写坐标,跳过 lv_obj_align 的父容器 layout 重算.
+     * 几何换算:
+     *   LV_ALIGN_OUT_LEFT_MID(x_ofs, y_ofs)
+     *     → obj 右边贴父左边、垂直居中、再加偏移
+     *     → set_pos(x_ofs - obj_w, (parent_h - obj_h)/2 + y_ofs)
+     *   LV_ALIGN_OUT_TOP_MID(x_ofs, y_ofs)
+     *     → obj 下边贴父上边、水平居中、再加偏移
+     *     → set_pos((parent_w - obj_w)/2 + x_ofs, y_ofs - obj_h)
+     * obj_w/h 在创建期定型(line set_points 已固定,label 受文本/字体)
+     * 但每帧 get_width/height 仅读取缓存的 ext_draw_size,不走 layout. */
     if (axis == OSC_AXIS_X) {
         int px = LV_CLAMP(0, rel_x, OSC_WAVE_AREA_W);
-        lv_obj_align(osc_cursor_label[cursor_index][OSC_AXIS_X], LV_ALIGN_OUT_LEFT_MID, px - 20, 0);
-        lv_obj_align(osc_cursor_line[cursor_index][OSC_AXIS_X],  LV_ALIGN_OUT_LEFT_MID, px,      0);
+
+        lv_obj_t *line  = osc_cursor_line[cursor_index][OSC_AXIS_X];
+        lv_obj_t *label = osc_cursor_label[cursor_index][OSC_AXIS_X];
+        int line_w  = lv_obj_get_width(line);
+        int line_h  = lv_obj_get_height(line);
+        int label_w = lv_obj_get_width(label);
+        int label_h = lv_obj_get_height(label);
+
+        /* line: align(LV_ALIGN_OUT_LEFT_MID, px, 0) */
+        lv_obj_set_pos(line,
+                       px - line_w,
+                       (OSC_WAVE_AREA_H - line_h) / 2);
+        /* label: align(LV_ALIGN_OUT_LEFT_MID, px - 20, 0) */
+        lv_obj_set_pos(label,
+                       (px - 20) - label_w,
+                       (OSC_WAVE_AREA_H - label_h) / 2);
 
         ui_channel_t ch = osc_data_get_selected_channel();
         if (ch >= UI_CH_COUNT) return;
@@ -150,8 +174,22 @@ static void osc_cursor_line_pressing_cb(lv_event_t *e)
          * 与改造前物理量计算 1:1 一致。 */
         int rel_y_clamped = LV_CLAMP(0, rel_y, OSC_WAVE_AREA_H);
         int slider_equivalent = OSC_WAVE_AREA_H - rel_y_clamped;
-        lv_obj_align(osc_cursor_label[cursor_index][OSC_AXIS_Y], LV_ALIGN_OUT_TOP_MID, OSC_WAVE_AREA_W - 20, OSC_WAVE_AREA_H - slider_equivalent - 20);
-        lv_obj_align(osc_cursor_line[cursor_index][OSC_AXIS_Y],  LV_ALIGN_OUT_TOP_MID, 0,                   OSC_WAVE_AREA_H - slider_equivalent);
+
+        lv_obj_t *line  = osc_cursor_line[cursor_index][OSC_AXIS_Y];
+        lv_obj_t *label = osc_cursor_label[cursor_index][OSC_AXIS_Y];
+        int line_w  = lv_obj_get_width(line);
+        int line_h  = lv_obj_get_height(line);
+        int label_w = lv_obj_get_width(label);
+        int label_h = lv_obj_get_height(label);
+
+        /* line: align(LV_ALIGN_OUT_TOP_MID, 0, OSC_WAVE_AREA_H - slider_equivalent) */
+        lv_obj_set_pos(line,
+                       (OSC_WAVE_AREA_W - line_w) / 2,
+                       (OSC_WAVE_AREA_H - slider_equivalent) - line_h);
+        /* label: align(LV_ALIGN_OUT_TOP_MID, OSC_WAVE_AREA_W - 20, OSC_WAVE_AREA_H - slider_equivalent - 20) */
+        lv_obj_set_pos(label,
+                       (OSC_WAVE_AREA_W - label_w) / 2 + (OSC_WAVE_AREA_W - 20),
+                       (OSC_WAVE_AREA_H - slider_equivalent - 20) - label_h);
 
         ui_channel_t ch = osc_data_get_selected_channel();
         if (ch >= UI_CH_COUNT) return;
