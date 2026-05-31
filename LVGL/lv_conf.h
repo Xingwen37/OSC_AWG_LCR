@@ -92,7 +92,6 @@
 #define LV_USE_DRAW_SW 1
 #if LV_USE_DRAW_SW == 1
     #define LV_DRAW_SW_DRAW_UNIT_CNT    1
-    #define LV_USE_DRAW_ARM2D_SYNC      0
     #define LV_DRAW_SW_LAYER_SIMPLE_BUF_SIZE    (24 * 1024)
     #define LV_DRAW_SW_COMPLEX          1
 
@@ -180,6 +179,13 @@ extern void lv_assert_failed(void);
 #define LV_ATTRIBUTE_FLUSH_READY
 
 #define LV_ATTRIBUTE_MEM_ALIGN_SIZE 4
+/* User_UI/views/view_osc_wave_display.c 用此宏装饰 grid canvas buffer
+ * (590×352 RGB565 ≈ 415 KB)。原本还装饰一个 ARGB8888 的 wave canvas
+ * (~830 KB)，两个加起来 1.2 MB 装不下内部 RAM，需要 section(".EXTRAM")。
+ * wave canvas 已被改造成 lv_line widget（不再吃像素 buffer），现在仅剩
+ * 415 KB 的 grid canvas，内部 RAM 容得下。让它落到默认 .bss 区域 →
+ * 在内部 RAM、且 D-cache 可用，LVGL 合成读 grid 时是 cache 命中而不是
+ * HyperBus 抢线。 */
 #define LV_ATTRIBUTE_MEM_ALIGN      __attribute__((aligned(4)))
 
 #define LV_ATTRIBUTE_LARGE_CONST

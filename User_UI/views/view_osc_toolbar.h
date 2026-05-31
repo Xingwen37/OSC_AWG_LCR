@@ -1,0 +1,36 @@
+#ifndef VIEW_OSC_TOOLBAR_H
+#define VIEW_OSC_TOOLBAR_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#include "lvgl/lvgl.h"
+#include "../models/model_osc_toolbar.h"
+
+// 示波器二级工具栏组件
+extern lv_obj_t * view_osc_toolbar;
+
+// 各个设置界面容器
+extern lv_obj_t * osc_toolbar_vertical;
+extern lv_obj_t * osc_toolbar_horizontal;
+extern lv_obj_t * osc_toolbar_trigger;
+extern lv_obj_t * osc_toolbar_cursors;
+
+// 初始化示波器二级工具栏视图
+extern void view_osc_toolbar_init(lv_obj_t * screen);
+
+// 更新示波器二级工具栏视图
+extern void view_osc_toolbar_update(void);
+
+// 设置工具栏的可见状态
+extern void view_osc_toolbar_set_visible(bool visible);
+
+// 切换到指定的设置界面
+extern void view_osc_toolbar_switch_view(osc_toolbar_t option);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

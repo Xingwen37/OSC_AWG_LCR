@@ -40,7 +40,7 @@
 #include "lv_port_disp.h"
 #include "lv_port_indev.h"
 #include "lvgl.h"
-#include "ui_app.h"
+#include "core/ui_kernel.h"
 #include "tp_reset.h"
 /* USER CODE END Includes */
 
@@ -87,7 +87,17 @@ static void SystemIsolation_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+/* Wrap ui_kernel_tick (signature: void(void)) so LVGL's timer scheduler can
+ * own it. Without this wrapper the only option is calling ui_kernel_tick from
+ * the main loop every iteration, which fires the period_ms=0 modules
+ * (sidebar / awg_param_modal / osc_meas_modal) thousands of times per second
+ * and starves touch dispatch. As an LVGL timer the kernel tick runs at the
+ * registered period, alongside indev read and render under one scheduler. */
+static void ui_kernel_tick_lv_cb(lv_timer_t * t)
+{
+  (void)t;
+  ui_kernel_tick();
+}
 /* USER CODE END 0 */
 
 /**
@@ -209,54 +219,33 @@ int main(void)
   lv_port_disp_init();
   lv_port_indev_init();
 
-  /* Initialize User_UI — creates all views/models and binds presenter event
-   * handlers (OSC waveform/toolbars, AWG signal generator, DWM multimeter,
-   * sidebar navigation, modal dialogs). */
-  ui_app_init();
+  /* Initialize User_UI — ui_kernel_init() creates the active screen, then
+   * runs each registered ui_module's init() (build widgets) and event_init()
+   * (bind handlers). Modules register themselves at __libc_init_array time
+   * via UI_MODULE_REGISTER, so the registry is already populated here. */
+  ui_kernel_init();
 
-  /* Minimal LVGL "Hello" sanity check — bypasses User_UI entirely.
-   * Verifies lv_init / display port / font / label render path on their own.
-   * If this shows on screen, LVGL bring-up is good and any later HardFault
-   * lives in User_UI; if this also faults, the problem is below User_UI. */
-  // {
-  //   lv_obj_t *scr = lv_screen_active();
-  //   lv_obj_set_style_bg_color(scr, lv_color_hex(0x000010), LV_PART_MAIN);
-
-  //   lv_obj_t *label = lv_label_create(scr);
-  //   lv_label_set_text(label, "Hello LVGL!");
-  //   lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
-  //   lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
-  //   lv_obj_center(label);
-  // }
-
-    //  lv_obj_t *scr = lv_screen_active();
-    //  lv_obj_set_style_bg_color(scr, lv_color_hex(0x000010), LV_PART_MAIN);
-
-    //   lv_obj_t * btn = lv_label_create(scr);
-    // lv_obj_set_size(btn, 30, 60);
-    // lv_obj_set_style_bg_color(btn, lv_color_hex(UI_COLOR_BG_PANEL), 0);
-    // lv_obj_set_style_border_color(btn, lv_color_hex(UI_COLOR_BTN_DIM), 0);
-    // lv_obj_set_style_border_width(btn, 2, 0);
-    // lv_obj_set_style_radius(btn, 2, 0);
-    // lv_obj_set_style_text_color(btn, lv_color_hex(UI_OSC_COLOR_CH1), 0);
-    // lv_obj_set_style_pad_all(btn, 5, 0);
-    // lv_obj_align(btn, LV_ALIGN_TOP_MID, 0, 0);
-    // lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-
-    // 创建按钮标签
-    // lv_obj_t * btn_label = lv_label_create(btn);
-    // lv_label_set_text(btn_label, label);
-    // lv_obj_center(btn_label);
-    // lv_obj_set_style_transform_rotation(btn_label, 900, 0);
-    // lv_obj_align(btn_label, LV_ALIGN_LEFT_MID, 15, -20);
+  /* Hand ui_kernel_tick off to LVGL's timer scheduler — period 5 ms is the
+   * floor for modules registered with update_period_ms=0; modules with a
+   * larger period still respect their own value (the kernel checks elapsed
+   * time per module). 5 ms matches the lv_timer_handler_run_in_period below
+   * so the kernel tick lands once per LVGL service cycle. */
+  lv_timer_create(ui_kernel_tick_lv_cb, 5, NULL);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* Pump LVGL timers so the display actually renders. */
-    lv_timer_handler();
+    /* Service LVGL with a 5 ms period floor. lv_timer_handler_run_in_period
+     * returns the time-to-next-timer; if no timer is due it returns quickly
+     * without rerunning render / indev / kernel-tick logic. Replacing the
+     * raw lv_timer_handler() (which had no throttle) was the key fix for
+     * touch-response latency — the bare-call variant pinned the CPU at
+     * 100% spinning through indev reads and dirty-rect checks, so user
+     * input dispatch sat behind a queue of redundant work each cycle. */
+    lv_timer_handler_run_in_period(5);
+    ui_kernel_tick();
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

@@ -116,10 +116,26 @@ list(FILTER BSP_SOURCES EXCLUDE REGEX "/extmem_user_driver\\.c$")
 # <root>/LVGL/lv_conf.h. Two include paths are needed:
 #   - LVGL/                : carries our project-specific lv_conf.h, which
 #                            LVGL's lv_conf_internal.h finds via __has_include().
-#   - lvgl-release-v9.0/   : User_UI does bare `#include "lvgl.h"`, and LVGL's
-#                            own font files do the same.
+#   - lvgl-release-v9.0/   : LVGL's own font files do bare `#include "lvgl.h"`.
+#   - ${LVGL_COMPAT_DIR}/  : User_UI sources do `#include "lvgl/lvgl.h"` and
+#                            `#include "lvgl/src/lv_conf_internal.h"` — those
+#                            paths don't exist under our drop layout, so we
+#                            generate forwarder headers under the build dir
+#                            that re-include the real headers. User_UI sees
+#                            them through this include path.
 set(LVGL_ROOT  "${CMAKE_CURRENT_SOURCE_DIR}/../lvgl-release-v9.0")
 set(LVGL_CONF  "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL")
+
+# Generate User_UI lvgl-prefix forwarders into ${CMAKE_CURRENT_BINARY_DIR}/lvgl_compat.
+# file(WRITE) re-runs every configure, which is fine; the content is constant
+# as long as LVGL_ROOT doesn't move.
+set(LVGL_COMPAT_DIR "${CMAKE_CURRENT_BINARY_DIR}/lvgl_compat")
+file(MAKE_DIRECTORY "${LVGL_COMPAT_DIR}/lvgl/src")
+file(WRITE "${LVGL_COMPAT_DIR}/lvgl/lvgl.h"
+     "#ifndef LVGL_FWD_H\n#define LVGL_FWD_H\n#include \"${LVGL_ROOT}/lvgl.h\"\n#endif\n")
+file(WRITE "${LVGL_COMPAT_DIR}/lvgl/src/lv_conf_internal.h"
+     "#ifndef LV_CONF_INTERNAL_FWD_H\n#define LV_CONF_INTERNAL_FWD_H\n#include \"${LVGL_ROOT}/src/lv_conf_internal.h\"\n#endif\n")
+
 file(GLOB_RECURSE LVGL_SOURCES CONFIGURE_DEPENDS "${LVGL_ROOT}/src/*.c")
 
 # Exclude platform drivers and GPU backends we don't use. Their headers are
@@ -210,15 +226,27 @@ set(CMSIS_DSP_SOURCES ${CMSIS_DSP_FAST_MATH} ${CMSIS_DSP_TABLES})
 set(LVGL_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/UserLVGLPort")
 file(GLOB LVGL_PORT_SOURCES CONFIGURE_DEPENDS "${LVGL_PORT_DIR}/*.c")
 
+# UserShims — bare-metal replacements for hosted-libc symbols pulled in by
+# headers we can't modify. Currently:
+#   - pthread.h / pthread.c: shadows newlib's <pthread.h> (which is gated off
+#     in nano profile and links to a nonexistent libpthread). User_UI's
+#     data/ui_sync.h includes <pthread.h> on the LV_OS_NONE branch.
+# Placed FIRST in the include path so this `pthread.h` wins over newlib's.
+set(USER_SHIMS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/UserShims")
+file(GLOB USER_SHIMS_SOURCES CONFIGURE_DEPENDS "${USER_SHIMS_DIR}/*.c")
+
 # User_UI — application GUI layer (MVP architecture). Entry points are
-# ui_app_init() / ui_app_update() in ui_app.c, which call into the
-# presenter_all_modules_* fan-out in presenters/presenter_global.c.
+# ui_kernel_init() / ui_kernel_tick() in core/ui_kernel.c. Modules self-register
+# via UI_MODULE_REGISTER constructor attribute, so __libc_init_array runs them
+# before main() reaches ui_kernel_init().
 set(USER_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../User_UI")
 file(GLOB_RECURSE USER_UI_SOURCES CONFIGURE_DEPENDS "${USER_UI_DIR}/*.c")
 
 # Add include paths
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
+    ${USER_SHIMS_DIR}
+    ${LVGL_COMPAT_DIR}
     ${BSP_INCLUDE_DIRS}
     ${LVGL_CONF}
     ${LVGL_ROOT}
@@ -234,6 +262,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${BSP_SOURCES}
     ${LVGL_SOURCES}
     ${LVGL_PORT_SOURCES}
+    ${USER_SHIMS_SOURCES}
     ${USER_UI_SOURCES}
     ${ARM2D_SOURCES}
     ${CMSIS_DSP_SOURCES}

@@ -20,7 +20,16 @@
 
 #include "rgblcd.h"
 #include "rgblcdfont.h"
-#include "common/ui_conf.h"   /* UI_COLOR_BG_MAIN_RGB565 */
+
+/* RGB565 encoding of UI_COLOR_BG_MAIN (0x0A0A10) — the application theme's
+ * main background. Source of truth for the hex value lives in
+ * User_UI/common/ui_conf.h, but ui_conf.h is not safe to #include here:
+ * it currently re-defines HAL_Delay as a Windows Sleep stub for desktop
+ * simulation, which would clobber the real HAL_Delay used all over BSP.
+ * If UI_COLOR_BG_MAIN ever changes, update this constant to match.
+ *   R=0x0A → 1 in 5-bit, G=0x0A → 2 in 6-bit, B=0x10 → 2 in 5-bit
+ *   → (1<<11) | (2<<5) | 2 = 0x0842 (dark grey-blue). */
+#define UI_COLOR_BG_MAIN_RGB565   0x0842u
 
 /* LTDC句柄 */
 extern LTDC_HandleTypeDef hltdc;

@@ -1,20 +1,15 @@
 #ifndef UI_CONF_H
 #define UI_CONF_H
 
-#include "lvgl.h"
+#include "lvgl/lvgl.h"
 
 //#include <windows.h>
 
-//#define HAL_Delay(ms) Sleep(ms)
+#define HAL_Delay(ms) Sleep(ms)
 
 LV_FONT_DECLARE(font_montserrat_14);
 
 #define UI_COLOR_BG_MAIN            0x0A0A10
-/* RGB565 encoding of UI_COLOR_BG_MAIN (0x0A0A10), provided for BSP layers
- * that take RGB565 directly (rgblcd_clear / rgblcd_fill).
- * R=0x0A → 1 in 5-bit, G=0x0A → 2 in 6-bit, B=0x10 → 2 in 5-bit
- * → (1<<11) | (2<<5) | 2 = 0x0842 (dark grey-blue). */
-#define UI_COLOR_BG_MAIN_RGB565     0x0842
 #define UI_COLOR_BG_PANEL           0x1F1F2E
 
 #define UI_OSC_COLOR_CH1            0x00F0FF
@@ -42,42 +37,42 @@ LV_FONT_DECLARE(font_montserrat_14);
 #define UI_BTN_COLOR_WAIT           0xFF9900  // 等待触发橙
 
 typedef enum {
-    CHANNEL_NONE = 0xFF,
-    CHANNEL_1 = 0,
-    CHANNEL_2 = 1,
-    CHANNEL_COUNT = 2
-} channel_index_t;
+    UI_CH_NONE = 0xFF,
+    UI_CH_1 = 0,
+    UI_CH_2 = 1,
+    UI_CH_COUNT = 2
+} ui_channel_t;
 
 // 定义输入数据默认代表的量级 (相对于标准SI单位)
-#define UNIT_BASE_VOLT  UNIT_PREFIX_NONE // 电压默认 V
-#define UNIT_BASE_FREQ  UNIT_PREFIX_NONE // 频率默认 Hz
-#define UNIT_BASE_RES   UNIT_PREFIX_NONE // 电阻默认 Ω
-#define UNIT_BASE_CAP   UNIT_PREFIX_NANO // 电容默认 nF
-#define UNIT_BASE_POWER UNIT_PREFIX_NONE // 功率默认 W
-#define UNIT_BASE_TIME  UNIT_PREFIX_MILLI // 时间默认 s
-#define UNIT_BASE_PERCENTAGE UNIT_PREFIX_NONE // 百分比默认 %
+#define UI_UNIT_BASE_VOLT  UI_UNIT_NONE // 电压默认 V
+#define UI_UNIT_BASE_FREQ  UI_UNIT_NONE // 频率默认 Hz
+#define UI_UNIT_BASE_RES   UI_UNIT_NONE // 电阻默认 Ω
+#define UI_UNIT_BASE_CAP   UI_UNIT_NANO // 电容默认 nF
+#define UI_UNIT_BASE_POWER UI_UNIT_NONE // 功率默认 W
+#define UI_UNIT_BASE_TIME  UI_UNIT_MILLI // 时间默认 s
+#define UI_UNIT_BASE_PCT   UI_UNIT_NONE // 百分比默认 %
 
 // 单位前缀索引
 typedef enum {
-    UNIT_PREFIX_PICO = 0, // p
-    UNIT_PREFIX_NANO,     // n
-    UNIT_PREFIX_MICRO,    // u
-    UNIT_PREFIX_MILLI,    // m
-    UNIT_PREFIX_NONE,     // (Base unit, e.g., V, Hz)
-    UNIT_PREFIX_KILO,     // k
-    UNIT_PREFIX_MEGA,     // M
-    UNIT_PREFIX_GIGA,     // G
-    UNIT_PREFIX_MAX
-} unit_prefix_t;
+    UI_UNIT_PICO = 0, // p
+    UI_UNIT_NANO,     // n
+    UI_UNIT_MICRO,    // u
+    UI_UNIT_MILLI,    // m
+    UI_UNIT_NONE,     // (Base unit, e.g., V, Hz)
+    UI_UNIT_KILO,     // k
+    UI_UNIT_MEGA,     // M
+    UI_UNIT_GIGA,     // G
+    UI_UNIT_COUNT
+} ui_unit_prefix_t;
 // 支持的物理量类型
 typedef enum {
-    MEASURE_TYPE_VOLTAGE,
-    MEASURE_TYPE_FREQ,
-    MEASURE_TYPE_RESISTANCE,
-    MEASURE_TYPE_CAPACITANCE,
-    MEASURE_TYPE_POWER,
-    MEASURE_TYPE_TIME,
-    MEASURE_TYPE_PERCENTAGE
-} measure_type_t;
+    UI_MEAS_TYPE_VOLT,
+    UI_MEAS_TYPE_FREQ,
+    UI_MEAS_TYPE_RES,
+    UI_MEAS_TYPE_CAP,
+    UI_MEAS_TYPE_POWER,
+    UI_MEAS_TYPE_TIME,
+    UI_MEAS_TYPE_PCT
+} ui_meas_type_t;
 
 #endif
