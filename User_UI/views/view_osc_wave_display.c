@@ -200,14 +200,21 @@ void view_osc_wave_display_update(void)
     /* grid 标签依赖 wave_param（scale/offset）+ selection（电压标签颜色） */
     uint32_t v_param = osc_data_get_group_version(OSC_GROUP_WAVE_PARAM);
     uint32_t v_sel   = osc_data_get_group_version(OSC_GROUP_SELECTION);
-    if (v_param != s_last_param_v || v_sel != s_last_sel_v) {
+    bool param_changed = (v_param != s_last_param_v || v_sel != s_last_sel_v);
+    if (param_changed) {
         s_last_param_v = v_param;
         s_last_sel_v   = v_sel;
         presenter_osc_grid_redraw();
     }
 
+    /* wave 重画触发条件:
+     *   - 数据本身变了(s_wave_version 自增,ADC commit / TEST 首次 commit / 模式切换)
+     *   - 或者 voltage_scale/time_scale/voltage_offset 等映射参数变了
+     *     —— 数据没变但 y 映射变了,点位也要重算
+     * TEST 模式数据冻结后,后者是大部分情形下唯一的 redraw 触发源. */
     uint32_t v_pixels = osc_data_waveform_version();
-    if (v_pixels != s_last_pixels_v) {
+    bool pixels_changed = (v_pixels != s_last_pixels_v);
+    if (pixels_changed || param_changed) {
         s_last_pixels_v = v_pixels;
         presenter_osc_wave_redraw();
     }
