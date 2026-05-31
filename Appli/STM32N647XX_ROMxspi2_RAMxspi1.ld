@@ -252,6 +252,20 @@ SECTIONS
     . = ALIGN(8);
   } >RAM
 
+  /* LVGL TLSF heap — fixed 256 KiB carved from internal RAM. Moved here
+   * from the tail of .EXTRAM (HyperRAM) because HyperRAM is configured
+   * Non-Cacheable for the LTDC framebuffer's sake; that left every LVGL
+   * widget/style/dirty-list operation hitting XSPI HyperBus with no
+   * D-cache benefit. Internal RAM access via D-cache is 10-25x faster.
+   * Size chosen with ~2.5x margin over expected peak (~100 KB for current
+   * widget tree); link will fail at build time if RAM is exhausted. */
+  ._lvgl_heap (NOLOAD) : ALIGN(8)
+  {
+    _lvgl_heap_start = .;
+    . = . + 256K;
+    _lvgl_heap_end = .;
+  } >RAM
+
   /* Remove information from the compiler libraries */
   /DISCARD/ :
   {
@@ -268,16 +282,8 @@ SECTIONS
     *(.EXTRAM)
     . = ALIGN(8);
     _eextram = .;
-
-    /* LVGL heap — eats whatever is left in EXTRAM after the static
-     * .EXTRAM contents (LTDC framebuffer + LVGL display buffers). The
-     * CUSTOM allocator (BSP/SYS/lvgl_heap.c) reads these symbols at
-     * lv_mem_init time and hands the range to lv_tlsf_create_with_pool.
-     * Avoids the BUILTIN-mode requirement to declare LV_MEM_SIZE up
-     * front and the static work_mem_int[] cap that came with it. */
-    _lvgl_heap_start = .;
-    . = ORIGIN(EXTRAM) + LENGTH(EXTRAM);
-    _lvgl_heap_end = .;
+    /* _lvgl_heap_* moved to ._lvgl_heap section in RAM. EXTRAM tail is
+     * unused for now — available for future signal-path data buffers. */
   } >EXTRAM
 
   .ARM.attributes 0 : { *(.ARM.attributes) }

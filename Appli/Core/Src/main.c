@@ -98,6 +98,24 @@ static void ui_kernel_tick_lv_cb(lv_timer_t * t)
   (void)t;
   ui_kernel_tick();
 }
+
+/* LVGL TLSF 堆水位监测 —— 堆现在在内部 RAM 的 ._lvgl_heap 段(256 KiB).
+ * GDB watch 这三个变量,跑 5 分钟确认 g_lvgl_heap_max_used < 200 KiB(206848 B).
+ * 不走 printf —— syscalls.c::_write 是空 stub,见 LVGL/lv_conf.h 注释.
+ * volatile 防优化 —— 否则 Release 下 dead-store 可能消失. */
+volatile uint32_t g_lvgl_heap_max_used;
+volatile uint32_t g_lvgl_heap_used;
+volatile uint32_t g_lvgl_heap_free;
+
+static void lvgl_heap_monitor_cb(lv_timer_t * t)
+{
+    (void)t;
+    lv_mem_monitor_t mon;
+    lv_mem_monitor(&mon);
+    g_lvgl_heap_used     = mon.used_cnt;
+    g_lvgl_heap_max_used = mon.max_used;
+    g_lvgl_heap_free     = mon.free_size;
+}
 /* USER CODE END 0 */
 
 /**
@@ -224,6 +242,9 @@ int main(void)
    * (bind handlers). Modules register themselves at __libc_init_array time
    * via UI_MODULE_REGISTER, so the registry is already populated here. */
   ui_kernel_init();
+
+  /* 堆水位监测 timer —— 1s 周期,见 g_lvgl_heap_* 全局变量定义处的注释. */
+  lv_timer_create(lvgl_heap_monitor_cb, 1000, NULL);
 
   /* Hand ui_kernel_tick off to LVGL's timer scheduler — period 5 ms is the
    * floor for modules registered with update_period_ms=0; modules with a

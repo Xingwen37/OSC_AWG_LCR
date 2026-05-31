@@ -4,13 +4,17 @@
  *
  * Activated by LV_USE_STDLIB_MALLOC = LV_STDLIB_CUSTOM in lv_conf.h. Replaces
  * the default lv_mem_core_builtin.c (which forces a fixed LV_MEM_SIZE static
- * array) and lets the LVGL heap fill whatever EXTRAM is left over after the
- * static .EXTRAM section (LTDC framebuffer + LVGL display buffers).
+ * array) and lets the LVGL heap live in a dedicated linker section.
  *
- * The linker script exports _lvgl_heap_start / _lvgl_heap_end at the tail of
- * .EXTRAM. We feed that range to LVGL's own TLSF allocator so we still get
- * proper free/realloc/coalesce — same behavior as builtin, just with the pool
- * sized by the linker rather than baked into a #define.
+ * The linker script exports _lvgl_heap_start / _lvgl_heap_end pointing at a
+ * 256 KiB ._lvgl_heap section in internal RAM (was .EXTRAM tail; moved
+ * because HyperRAM is Non-Cacheable for the LTDC framebuffer's sake, and
+ * having LVGL's heap there meant every widget/style/dirty-list access hit
+ * XSPI HyperBus with no D-cache benefit). Feeding that range to LVGL's own
+ * TLSF allocator gives proper free/realloc/coalesce — same behavior as
+ * builtin, just with the pool sized by the linker rather than baked into
+ * a #define. The 256 KiB cap traps overflow at link time rather than at
+ * runtime.
  */
 
 #include "lvgl.h"
