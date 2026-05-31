@@ -243,9 +243,11 @@ int main(void)
      * raw lv_timer_handler() (which had no throttle) was the key fix for
      * touch-response latency — the bare-call variant pinned the CPU at
      * 100% spinning through indev reads and dirty-rect checks, so user
-     * input dispatch sat behind a queue of redundant work each cycle. */
+     * input dispatch sat behind a queue of redundant work each cycle.
+     *
+     * ui_kernel_tick is dispatched as a 5 ms LVGL timer (see lv_timer_create
+     * above), so don't double-invoke from this loop. */
     lv_timer_handler_run_in_period(5);
-    ui_kernel_tick();
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
