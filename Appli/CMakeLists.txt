@@ -146,14 +146,16 @@ set_source_files_properties(
     PROPERTIES COMPILE_DEFINITIONS "LV_USE_STDLIB_MALLOC=LV_STDLIB_BUILTIN"
 )
 
-# LVGL porting layer — using LVGL's own examples/porting templates as the
-# project's port. lv_port_disp.c / lv_port_indev.c there have been customized
-# in-place to call rgblcd_color_fill() and Alientek tp_dev. lv_port_fs.c is
-# `#if 0`'d, so safe to compile alongside.
+# LVGL porting layer — project-owned, lives under Appli/UserLVGLPort/.
+# Previously sourced from lvgl-release-v9.0/examples/porting/, but those are
+# upstream templates living under a directory excluded from version control
+# (.gitignore). Moving the port source into Appli/ lets it be tracked, and
+# decouples local edits from the LVGL drop so future LVGL upgrades don't
+# silently lose them.
 #
 # LVGL has no tick template; tick is wired in stm32n6xx_it.c (TIM3 period
 # callback → lv_tick_inc(1)) and TIM3 is started in main.c.
-set(LVGL_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../lvgl-release-v9.0/examples/porting")
+set(LVGL_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/UserLVGLPort")
 file(GLOB LVGL_PORT_SOURCES CONFIGURE_DEPENDS "${LVGL_PORT_DIR}/*.c")
 
 # User_UI — application GUI layer (MVP architecture). Entry points are
