@@ -10,6 +10,11 @@
 LV_FONT_DECLARE(font_montserrat_14);
 
 #define UI_COLOR_BG_MAIN            0x0A0A10
+/* RGB565 encoding of UI_COLOR_BG_MAIN (0x0A0A10), provided for BSP layers
+ * that take RGB565 directly (rgblcd_clear / rgblcd_fill).
+ * R=0x0A → 1 in 5-bit, G=0x0A → 2 in 6-bit, B=0x10 → 2 in 5-bit
+ * → (1<<11) | (2<<5) | 2 = 0x0842 (dark grey-blue). */
+#define UI_COLOR_BG_MAIN_RGB565     0x0842
 #define UI_COLOR_BG_PANEL           0x1F1F2E
 
 #define UI_OSC_COLOR_CH1            0x00F0FF

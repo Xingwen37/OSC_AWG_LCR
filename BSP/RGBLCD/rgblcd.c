@@ -20,6 +20,7 @@
 
 #include "rgblcd.h"
 #include "rgblcdfont.h"
+#include "common/ui_conf.h"   /* UI_COLOR_BG_MAIN_RGB565 */
 
 /* LTDC句柄 */
 extern LTDC_HandleTypeDef hltdc;
@@ -169,7 +170,7 @@ void rgblcd_init(void)
     HAL_LTDC_SetAddress(&hltdc, (uint32_t)g_ltdc_lcd_framebuf, 0);
 
     rgblcd_display_dir(1);
-    rgblcd_clear(0xFFFF);
+    rgblcd_clear(UI_COLOR_BG_MAIN_RGB565);   /* paint with UI theme bg, not white */
     RGBLCD_BL(1);
 }
 
