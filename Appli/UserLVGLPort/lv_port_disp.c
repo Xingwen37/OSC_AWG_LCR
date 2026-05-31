@@ -11,6 +11,13 @@
  * (every store hits the XSPI HyperBus and contends with LTDC's read scan).
  * Internal RAM writes are an order of magnitude faster, and DMA2D can move
  * the partial result into HyperRAM without involving the CPU.
+ *
+ * Async DMA2D: HAL_DMA2D_Start_IT kicks transfer non-blocking; TC IRQ fires
+ * dma2d_xfer_complete_cb which calls lv_display_flush_ready. LVGL's PARTIAL
+ * double-buffer ping-pong actually works now — CPU renders into the next
+ * partial buffer while DMA2D moves the previous one to HyperRAM in the
+ * background. Previously this was synchronous (HAL_DMA2D_PollForTransfer),
+ * so double buffering achieved nothing.
  */
 
 #include "lv_port_disp.h"
@@ -31,6 +38,19 @@
 static uint16_t partial_buf_a[LVGL_PARTIAL_PIXELS] __attribute__((aligned(32)));
 static uint16_t partial_buf_b[LVGL_PARTIAL_PIXELS] __attribute__((aligned(32)));
 
+/* 当前正在 flush 的 disp,TC 回调用它调 lv_display_flush_ready.
+ * LVGL 一次只对一个 disp 走 flush_cb,且 LVGL 等 flush_ready 才发下一片,
+ * 所以单变量足够,无需队列. */
+static lv_display_t * s_active_disp;
+
+static void dma2d_xfer_complete_cb(DMA2D_HandleTypeDef * h)
+{
+    (void)h;
+    /* lv_display_flush_ready 内部仅 disp->flushing = 0 + flushing_last = 0,
+     * 两个 store,IRQ 安全. */
+    lv_display_flush_ready(s_active_disp);
+}
+
 static void disp_flush(lv_display_t * disp, const lv_area_t * area, uint8_t * px_map)
 {
     uint32_t w = (uint32_t)(area->x2 - area->x1 + 1);
@@ -41,22 +61,34 @@ static void disp_flush(lv_display_t * disp, const lv_area_t * area, uint8_t * px
      * Range = w*h pixels of contiguous data in the partial buffer. */
     SCB_CleanDCache_by_Addr((uint32_t *)px_map, (int32_t)(w * h * sizeof(uint16_t)));
 
-    /* DMA2D M2M: source = px_map (compact), destination = g_ltdc_lcd_framebuf
-     * with stride = panel pwidth, output offset skips the row remainder. */
-    hdma2d.Init.Mode         = DMA2D_M2M;
-    hdma2d.Init.OutputOffset = rgblcddev.pwidth - w;
-    HAL_DMA2D_Init(&hdma2d);
-    HAL_DMA2D_Start(&hdma2d,
-                    (uint32_t)px_map,
-                    (uint32_t)&g_ltdc_lcd_framebuf[fb_offset_pixels],
-                    w, h);
-    HAL_DMA2D_PollForTransfer(&hdma2d, 50);
+    s_active_disp = disp;
 
-    lv_display_flush_ready(disp);
+    /* OutputOffset 每帧不同,直接写 OOR 寄存器 —— HAL_DMA2D_Start_IT 不会
+     * 重写 OOR. OOR 只用低 14 位 (LO),pwidth 最大 1280 远小于 2^14,直接
+     * 赋值即可. */
+    hdma2d.Instance->OOR     = rgblcddev.pwidth - w;
+    hdma2d.Init.OutputOffset = rgblcddev.pwidth - w;  /* 同步 sw state */
+
+    HAL_DMA2D_Start_IT(&hdma2d,
+                       (uint32_t)px_map,
+                       (uint32_t)&g_ltdc_lcd_framebuf[fb_offset_pixels],
+                       w, h);
+    /* 不再 PollForTransfer,不再调 lv_display_flush_ready —— 由 TC 中断回调处理 */
 }
 
 void lv_port_disp_init(void)
 {
+    /* rgblcd_init 之前在 main 里跑过,会通过 rgblcd_clear → rgblcd_fill 把
+     * hdma2d.Init.Mode 改成 DMA2D_R2M 并自调 HAL_DMA2D_Init. LVGL 接管之后
+     * 我们走 M2M,这里固化一次,后续每帧 disp_flush 只改 OutputOffset 不再
+     * 走 HAL_DMA2D_Init —— 那条路径每帧重写整个外设,是修复前的瓶颈之一. */
+    hdma2d.Init.Mode         = DMA2D_M2M;
+    hdma2d.Init.ColorMode    = DMA2D_OUTPUT_RGB565;
+    hdma2d.Init.OutputOffset = 0;             /* 每帧覆盖 */
+    HAL_DMA2D_Init(&hdma2d);
+    HAL_DMA2D_ConfigLayer(&hdma2d, 1);
+    hdma2d.XferCpltCallback  = dma2d_xfer_complete_cb;
+
     /* Resolution comes from the panel detected by rgblcd_init(). The two
      * partial buffers are statically sized for an 800-pixel-wide panel;
      * a wider panel would need their stride bumped. */

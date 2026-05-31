@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "lvgl.h"
+#include "dma2d.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -238,6 +239,16 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     if (htim->Instance == TIM3) {
         lv_tick_inc(1);
     }
+}
+
+/**
+ * @brief DMA2D 全局中断 —— TC 由 lv_port_disp.c 的 dma2d_xfer_complete_cb
+ *        消费,调 lv_display_flush_ready 让 LVGL 推下一片 partial.
+ *        DMA2D 还有 TE/AHBE 等错误中断,目前不处理,假设硬件健全.
+ */
+void DMA2D_IRQHandler(void)
+{
+    HAL_DMA2D_IRQHandler(&hdma2d);
 }
 
 /* USER CODE END 1 */

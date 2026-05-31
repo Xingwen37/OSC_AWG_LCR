@@ -70,7 +70,12 @@ void HAL_DMA2D_MspInit(DMA2D_HandleTypeDef* dma2dHandle)
     /* DMA2D clock enable */
     __HAL_RCC_DMA2D_CLK_ENABLE();
   /* USER CODE BEGIN DMA2D_MspInit 1 */
-
+    /* DMA2D 全局中断 —— 由 lv_port_disp.c 的 disp_flush 用 HAL_DMA2D_Start_IT
+     * 启 transfer,完成后 TC 中断触发 dma2d_xfer_complete_cb 通知 LVGL.
+     * 优先级 5: 不抢 SysTick(0)、TIM3(0,LVGL tick).
+     * NVIC 优先级分组在 HAL_Init 里设为 NVIC_PRIORITYGROUP_4(全 preempt). */
+    HAL_NVIC_SetPriority(DMA2D_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(DMA2D_IRQn);
   /* USER CODE END DMA2D_MspInit 1 */
   }
 }
