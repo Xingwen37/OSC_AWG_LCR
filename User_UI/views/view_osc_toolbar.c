@@ -7,6 +7,9 @@
 #include "view_osc_trigger_toolbar.h"
 #include "view_osc_navigation.h"
 #include "../views/view_osc_wave_display.h"
+#include "../presenters/presenter_osc_vertical_toolbar.h"
+#include "../presenters/presenter_osc_horizontal_toolbar.h"
+#include "../presenters/presenter_osc_trigger_toolbar.h"
 #include "core/ui_module.h"
 #include "data/osc_data.h"
 
@@ -18,39 +21,6 @@ lv_obj_t * view_osc_toolbar;
 lv_obj_t * osc_toolbar_vertical;
 lv_obj_t * osc_toolbar_horizontal;
 lv_obj_t * osc_toolbar_trigger;
-lv_obj_t * osc_button_quick_actions[OSC_QUICK_COUNT];
-
-const char * quick_action_labels[OSC_QUICK_COUNT] = {
-    "AUTO",
-    "SINGLE",
-    "RUN\nSTOP",
-    "CLEAR",
-    "DEFAULT"
-};
-
-static lv_obj_t * quick_action_button_create(lv_obj_t * parent, int quick_action , int32_t size_x, int32_t size_y, int32_t x, int32_t y, int32_t y_pos)
-{
-    lv_obj_t * btn = lv_btn_create(parent);
-    lv_obj_set_size(btn, size_x, size_y);
-    lv_obj_set_style_bg_color(btn, lv_color_hex(UI_COLOR_BG_PANEL), 0);
-    lv_obj_set_style_border_color(btn, lv_color_hex(UI_COLOR_BTN_DIM), 0);
-    lv_obj_set_style_border_width(btn, 2, 0);
-    lv_obj_set_style_shadow_opa(btn, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_radius(btn, 3, 0);
-
-    lv_obj_t * btn_label = lv_label_create(btn);
-    if(quick_action == OSC_QUICK_AUTO)
-    {
-    lv_obj_set_style_text_font(btn_label, &lv_font_montserrat_20, 0);
-    }
-    lv_label_set_text(btn_label, quick_action_labels[quick_action]);
-    lv_obj_set_style_text_color(btn_label, lv_color_hex(UI_BTN_COLOR_WHITE), 0);
-    lv_obj_align(btn_label, LV_ALIGN_TOP_MID, 0,  -3 - y_pos);
-
-    lv_obj_align(btn, LV_ALIGN_TOP_MID, x, y - 18);
-    return btn;
-}
-
 /**
  * 初始化示波器二级工具栏视图
  * @param screen 父屏幕对象
@@ -77,12 +47,6 @@ void view_osc_toolbar_init(lv_obj_t * screen)
     osc_toolbar_cursors = view_create_osc_toolbar_cursors(view_osc_toolbar);
 
     // 创建快捷功能按键
-    osc_button_quick_actions[OSC_QUICK_AUTO] = quick_action_button_create(view_osc_toolbar, OSC_QUICK_AUTO, 140, 40, 0, 0, 0);
-    osc_button_quick_actions[OSC_QUICK_SINGLE] = quick_action_button_create(view_osc_toolbar, OSC_QUICK_SINGLE, 68, 33, -35, 41 , 0);
-    osc_button_quick_actions[OSC_QUICK_RUN_STOP] = quick_action_button_create(view_osc_toolbar, OSC_QUICK_RUN_STOP, 68, 33, 35, 41 , 10);
-    osc_button_quick_actions[OSC_QUICK_CLEAR] = quick_action_button_create(view_osc_toolbar, OSC_QUICK_CLEAR, 68, 33, -35, 75,0);
-    osc_button_quick_actions[OSC_QUICK_DEFAULT] = quick_action_button_create(view_osc_toolbar, OSC_QUICK_DEFAULT, 68, 33, 35, 75,0);
-
     // 默认隐藏
     view_osc_toolbar_set_visible(false);
 }
@@ -99,21 +63,44 @@ void view_osc_toolbar_update(void)
 {
     static osc_toolbar_t s_last_selected = (osc_toolbar_t)-1;
     static bool          s_last_visible  = false;
+    static uint32_t      s_last_wave_v   = 0;
+    static uint32_t      s_last_sel_v    = 0;
+    static uint32_t      s_last_tool_v   = 0;
+    static uint32_t      s_last_cursor_v = 0;
     static bool          s_first_run     = true;
 
     osc_toolbar_t selected = model_osc_toolbar_get_selected();
     bool          visible  = model_osc_toolbar_get_visible();
+    uint32_t wave_v = osc_data_get_group_version(OSC_GROUP_WAVE_PARAM);
+    uint32_t sel_v  = osc_data_get_group_version(OSC_GROUP_SELECTION);
+    uint32_t tool_v = osc_data_get_group_version(OSC_GROUP_TOOLBAR);
+    uint32_t cursor_v = osc_data_get_group_version(OSC_GROUP_CURSOR);
 
-    if (!s_first_run && selected == s_last_selected && visible == s_last_visible) return;
+    bool layout_changed = s_first_run || selected != s_last_selected || visible != s_last_visible;
+    bool content_changed = s_first_run || wave_v != s_last_wave_v ||
+                           sel_v != s_last_sel_v || tool_v != s_last_tool_v;
+    bool cursor_changed = s_first_run || cursor_v != s_last_cursor_v;
+
+    if (!layout_changed && !content_changed && !cursor_changed) {
+        return;
+    }
     s_first_run     = false;
     s_last_selected = selected;
     s_last_visible  = visible;
+    s_last_wave_v   = wave_v;
+    s_last_sel_v    = sel_v;
+    s_last_tool_v   = tool_v;
+    s_last_cursor_v = cursor_v;
 
     /* 切换到对应的设置界面 */
-    view_osc_toolbar_switch_view(selected);
+    if (layout_changed || content_changed) {
+        view_osc_toolbar_switch_view(selected);
 
     /* 更新可见状态 */
-    view_osc_toolbar_set_visible(visible);
+        view_osc_toolbar_set_visible(visible);
+    } else if (cursor_changed && visible && selected == OSC_TOOLBAR_CURSORS) {
+        view_osc_cursor_toolbar_update();
+    }
 }
 
 /**
@@ -157,7 +144,7 @@ void view_osc_toolbar_switch_view(osc_toolbar_t option)
             break;
         case OSC_TOOLBAR_CURSORS:
             lv_obj_clear_flag(osc_toolbar_cursors, LV_OBJ_FLAG_HIDDEN);
-            view_osc_cursor_toolbar_update(osc_toolbar_cursors);
+            view_osc_cursor_toolbar_update();
             lv_obj_remove_flag(osc_cursor_line[OSC_CURSOR_A][OSC_AXIS_X], LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(osc_cursor_line[OSC_CURSOR_B][OSC_AXIS_X], LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(osc_cursor_line[OSC_CURSOR_A][OSC_AXIS_Y], LV_OBJ_FLAG_HIDDEN);
@@ -199,6 +186,9 @@ static void osc_toolbar_update_cb(void)
 static void osc_toolbar_event_init_cb(void)
 {
     event_init_osc_navigation();
+    event_init_osc_vertical_toolbar();
+    event_init_osc_horizontal_toolbar();
+    event_init_osc_trigger_toolbar();
     event_init_osc_cursor_toolbar_setting_btn();
 }
 
@@ -207,5 +197,5 @@ UI_MODULE_REGISTER(osc_toolbar) = {
     .init = osc_toolbar_init_cb,
     .update = osc_toolbar_update_cb,
     .event_init = osc_toolbar_event_init_cb,
-    .update_period_ms = 100,
+    .update_period_ms = 33,
 };

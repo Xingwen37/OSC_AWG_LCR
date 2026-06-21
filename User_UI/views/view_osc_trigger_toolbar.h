@@ -2,6 +2,14 @@
 #define VIEW_OSC_TRIGGER_TOOLBAR_H
 
 #include "lvgl/lvgl.h"
+#include "data/osc_data.h"
+
+extern lv_obj_t *osc_trigger_btn_mode[OSC_TRIGGER_MODE_COUNT];
+extern lv_obj_t *osc_trigger_btn_source[OSC_TRIGGER_SOURCE_COUNT];
+extern lv_obj_t *osc_trigger_btn_slope[OSC_TRIGGER_SLOPE_COUNT];
+extern lv_obj_t *osc_trigger_btn_level_dec;
+extern lv_obj_t *osc_trigger_btn_level_inc;
+extern lv_obj_t *osc_trigger_value_level;
 
 /**
  * 创建触发设置界面

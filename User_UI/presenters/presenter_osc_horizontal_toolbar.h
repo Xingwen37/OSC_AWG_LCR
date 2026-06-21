@@ -14,4 +14,6 @@ void presenter_osc_horizontal_toolbar_init(lv_obj_t * parent);
  */
 void presenter_osc_horizontal_toolbar_update(void);
 
+void event_init_osc_horizontal_toolbar(void);
+
 #endif /* PRESENTER_OSC_HORIZONTAL_TOOLBAR_H */

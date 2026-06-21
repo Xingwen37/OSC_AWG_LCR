@@ -39,8 +39,7 @@ static void bottom_measure_bar_event_cb(lv_event_t *e)
         osc_data_set_cursor_enabled(osc_data_get_selected_channel(), true);
         view_osc_navigation_update();
 
-        view_osc_cursor_toolbar_update_axis(OSC_AXIS_X, osc_data_get_cursor_axis(osc_data_get_selected_channel(), OSC_AXIS_X));
-        view_osc_cursor_toolbar_update_axis(OSC_AXIS_Y, osc_data_get_cursor_axis(osc_data_get_selected_channel(), OSC_AXIS_Y));
+        view_osc_cursor_toolbar_update();
 
         switch (ch_index)
         {

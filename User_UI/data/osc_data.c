@@ -28,9 +28,15 @@ void osc_data_init_once(void)
         s_state.voltage_scale[ch]  = 1.0f;
         s_state.voltage_offset[ch] = 0.0f;
         s_state.waveform_enabled[ch] = true;
+        s_state.coupling[ch] = OSC_COUPLING_DC;
+        s_state.trigger_level[ch] = 0.0f;
     }
     s_state.selected_channel = UI_CH_1;
     s_state.is_running = false;
+    s_state.acquire_mode = OSC_ACQUIRE_NORMAL;
+    s_state.trigger_mode = OSC_TRIGGER_MODE_AUTO;
+    s_state.trigger_source = OSC_TRIGGER_SOURCE_CH1;
+    s_state.trigger_slope = OSC_TRIGGER_SLOPE_RISING;
     s_state.version = 1;
 
     for (int g = 0; g < OSC_GROUP_COUNT; g++) s_group_version[g] = 1;
@@ -135,6 +141,38 @@ bool osc_data_get_waveform_enabled(ui_channel_t ch)
 bool osc_data_get_running(void)
 {
     bool v; UI_LOCK(); v = s_state.is_running; UI_UNLOCK(); return v;
+}
+
+osc_coupling_t osc_data_get_coupling(ui_channel_t ch)
+{
+    if (ch >= UI_CH_COUNT) return OSC_COUPLING_DC;
+    osc_coupling_t v; UI_LOCK(); v = s_state.coupling[ch]; UI_UNLOCK(); return v;
+}
+
+osc_acquire_mode_t osc_data_get_acquire_mode(void)
+{
+    osc_acquire_mode_t v; UI_LOCK(); v = s_state.acquire_mode; UI_UNLOCK(); return v;
+}
+
+osc_trigger_mode_t osc_data_get_trigger_mode(void)
+{
+    osc_trigger_mode_t v; UI_LOCK(); v = s_state.trigger_mode; UI_UNLOCK(); return v;
+}
+
+osc_trigger_source_t osc_data_get_trigger_source(void)
+{
+    osc_trigger_source_t v; UI_LOCK(); v = s_state.trigger_source; UI_UNLOCK(); return v;
+}
+
+osc_trigger_slope_t osc_data_get_trigger_slope(void)
+{
+    osc_trigger_slope_t v; UI_LOCK(); v = s_state.trigger_slope; UI_UNLOCK(); return v;
+}
+
+float osc_data_get_trigger_level(ui_channel_t ch)
+{
+    if (ch >= UI_CH_COUNT) return 0.0f;
+    float v; UI_LOCK(); v = s_state.trigger_level[ch]; UI_UNLOCK(); return v;
 }
 
 /* ---------- 测量栏 setter ---------- */
@@ -264,6 +302,66 @@ void osc_data_set_running(bool running)
     if (s_state.is_running == running) { UI_UNLOCK(); return; }
     s_state.is_running = running;
     s_group_version[OSC_GROUP_WAVE_PARAM]++;
+    UI_UNLOCK();
+}
+
+void osc_data_set_coupling(ui_channel_t ch, osc_coupling_t coupling)
+{
+    if (ch >= UI_CH_COUNT || coupling >= OSC_COUPLING_COUNT) return;
+    UI_LOCK();
+    if (s_state.coupling[ch] == coupling) { UI_UNLOCK(); return; }
+    s_state.coupling[ch] = coupling;
+    s_group_version[OSC_GROUP_TOOLBAR]++;
+    UI_UNLOCK();
+}
+
+void osc_data_set_acquire_mode(osc_acquire_mode_t mode)
+{
+    if (mode >= OSC_ACQUIRE_COUNT) return;
+    UI_LOCK();
+    if (s_state.acquire_mode == mode) { UI_UNLOCK(); return; }
+    s_state.acquire_mode = mode;
+    s_group_version[OSC_GROUP_TOOLBAR]++;
+    UI_UNLOCK();
+}
+
+void osc_data_set_trigger_mode(osc_trigger_mode_t mode)
+{
+    if (mode >= OSC_TRIGGER_MODE_COUNT) return;
+    UI_LOCK();
+    if (s_state.trigger_mode == mode) { UI_UNLOCK(); return; }
+    s_state.trigger_mode = mode;
+    s_group_version[OSC_GROUP_TOOLBAR]++;
+    UI_UNLOCK();
+}
+
+void osc_data_set_trigger_source(osc_trigger_source_t source)
+{
+    if (source >= OSC_TRIGGER_SOURCE_COUNT) return;
+    UI_LOCK();
+    if (s_state.trigger_source == source) { UI_UNLOCK(); return; }
+    s_state.trigger_source = source;
+    s_group_version[OSC_GROUP_TOOLBAR]++;
+    UI_UNLOCK();
+}
+
+void osc_data_set_trigger_slope(osc_trigger_slope_t slope)
+{
+    if (slope >= OSC_TRIGGER_SLOPE_COUNT) return;
+    UI_LOCK();
+    if (s_state.trigger_slope == slope) { UI_UNLOCK(); return; }
+    s_state.trigger_slope = slope;
+    s_group_version[OSC_GROUP_TOOLBAR]++;
+    UI_UNLOCK();
+}
+
+void osc_data_set_trigger_level(ui_channel_t ch, float level)
+{
+    if (ch >= UI_CH_COUNT) return;
+    UI_LOCK();
+    if (s_state.trigger_level[ch] == level) { UI_UNLOCK(); return; }
+    s_state.trigger_level[ch] = level;
+    s_group_version[OSC_GROUP_TOOLBAR]++;
     UI_UNLOCK();
 }
 

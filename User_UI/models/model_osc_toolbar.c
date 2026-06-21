@@ -65,7 +65,7 @@ void model_osc_cursor_toolbar_update(void)
     osc_data_snapshot(&s);
     ui_channel_t ch = s.selected_channel;
     if (ch >= UI_CH_COUNT) return;
-    if (!s.cursor_enabled[OSC_CURSOR_A] && !s.cursor_enabled[OSC_CURSOR_B]) return;
+    if (!s.cursor_enabled[ch]) return;
 
     float dX = s.cursor_value[ch][OSC_CURSOR_DATA_AX] - s.cursor_value[ch][OSC_CURSOR_DATA_BX];
     float dY = s.cursor_value[ch][OSC_CURSOR_DATA_AY] - s.cursor_value[ch][OSC_CURSOR_DATA_BY];

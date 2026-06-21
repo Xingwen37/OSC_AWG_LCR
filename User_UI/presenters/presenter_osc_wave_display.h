@@ -9,6 +9,9 @@
 void presenter_osc_grid_redraw(void);
 void presenter_osc_wave_redraw(void);
 
+int  presenter_osc_cursor_get_pixel(osc_cursor_t cursor, osc_axis_t axis);
+void presenter_osc_cursor_move_to_pixel(osc_cursor_t cursor, osc_axis_t axis, int pixel);
+
 void event_init_osc_wave_display(void);
 
 #endif // PRESENTER_OSC_WAVE_DISPLAY_H

@@ -67,7 +67,9 @@ void presenter_osc_grid_redraw(void)
     for (int i = 1; i <= OSC_GRID_X_STEPS - 1; i++) {
         int x = i * x_step;
         float t = (float)(x - width_half) / width_float * time_range + st.time_offset;
-        lv_label_set_text_fmt(osc_grid_t_labels[i - 1], "%.1fms", t);
+        char text[24];
+        snprintf(text, sizeof(text), "%.1fms", t);
+        lv_label_set_text(osc_grid_t_labels[i - 1], text);
     }
 
     /* 电压标签：基于 selected_channel，颜色按通道染色 */
@@ -82,7 +84,9 @@ void presenter_osc_grid_redraw(void)
     for (int j = 1; j <= OSC_GRID_Y_STEPS - 1; j++) {
         int y = j * y_step;
         float voltage = (float)(height_half - y) / height_float * voltage_range + voltage_offset;
-        lv_label_set_text_fmt(osc_grid_v_labels[j - 1], "%.1fV", voltage);
+        char text[24];
+        snprintf(text, sizeof(text), "%.1fV", voltage);
+        lv_label_set_text(osc_grid_v_labels[j - 1], text);
         lv_obj_set_style_text_color(osc_grid_v_labels[j - 1], lv_color_hex(channel_color), 0);
     }
 }
@@ -116,157 +120,116 @@ void presenter_osc_wave_redraw(void)
     }
 }
 
-/* PRESSING 回调：用 indev 当前指针位置驱动 cursor 几何 + osc_data setter。
- * 拖动期间持续触发；setter 内部"值未变不递增 version"已短路重复值。
- * 命中区由 lv_obj_set_ext_click_area(line, 10) 扩展，无需 ADV_HITTEST。 */
-static void osc_cursor_line_pressing_cb(lv_event_t *e)
+/* Shared cursor geometry used by direct line dragging and toolbar trim sliders. */
+int presenter_osc_cursor_get_pixel(osc_cursor_t cursor, osc_axis_t axis)
 {
-    int index = (int)(intptr_t)lv_event_get_user_data(e);
-    osc_cursor_t cursor_index = index % 2;
-    osc_axis_t axis = index / 2;
-
-    lv_indev_t *indev = lv_indev_active();
-    if (!indev) return;
-    lv_point_t p;
-    lv_indev_get_point(indev, &p);
-
-    /* 把指针绝对坐标转成 osc_wave_area（即 waveform_area）相对坐标 */
-    lv_area_t wa;
-    lv_obj_get_coords(osc_wave_area, &wa);
-    int rel_x = (int)p.x - wa.x1;
-    int rel_y = (int)p.y - wa.y1;
-
-    /* set_pos 直写坐标,跳过 lv_obj_align 的父容器 layout 重算.
-     * 几何换算:
-     *   LV_ALIGN_OUT_LEFT_MID(x_ofs, y_ofs)
-     *     → obj 右边贴父左边、垂直居中、再加偏移
-     *     → set_pos(x_ofs - obj_w, (parent_h - obj_h)/2 + y_ofs)
-     *   LV_ALIGN_OUT_TOP_MID(x_ofs, y_ofs)
-     *     → obj 下边贴父上边、水平居中、再加偏移
-     *     → set_pos((parent_w - obj_w)/2 + x_ofs, y_ofs - obj_h)
-     * obj_w/h 在创建期定型(line set_points 已固定,label 受文本/字体)
-     * 但每帧 get_width/height 仅读取缓存的 ext_draw_size,不走 layout.
-     *
-     * 闪烁修复:set_pos 内部会对 line/label 的 旧+新 各 invalidate 一次,
-     * 当旧+新位置不交叠时 LVGL 把它们当成两个独立 dirty rect 分别推送 —
-     * 先把旧位置 partial-by-partial 全擦完(8 个 chunk × 1 ms),再画新
-     * 位置,中间 ~10 ms 屏幕上 cursor 真的不存在,LTDC 扫到这状态 → 拖动
-     * 时看到 cursor "消失一下出现一下".
-     *
-     * 解法:在 set_pos 之前先 lv_obj_invalidate_area 一个覆盖 4 个 bbox
-     * (line 旧/新 + label 旧/新)并集的大矩形.LVGL 的 _lv_inv_area 在
-     * lv_refr.c:291 检测后续 invalidate 是否完全在已有 area 内部,在内部
-     * 就 return 不重复保存 → set_pos 触发的 4 次 invalidate 全被吞进我们
-     * 的大区域,最终 disp->inv_areas[] 只有一个大 rect → 一组 partial
-     * chunk 推完里就完成"擦旧 + 画新",中间状态消失.
-     *
-     * BBOX_PAD 加几个像素余量,保护 line widget 的 ext_draw_size:LVGL
-     * 内部 invalidate 会按 obj.coords + ext_size 扩展,如果我们的大区域
-     * 没盖住 ext 部分,_lv_area_is_in 会返回 false,合并就失败. */
-    const int BBOX_PAD = 8;
+    if (cursor >= OSC_CURSOR_COUNT || axis >= OSC_AXIS_COUNT) return 0;
+    lv_obj_t *line = osc_cursor_line[cursor][axis];
+    if (!line) return 0;
 
     if (axis == OSC_AXIS_X) {
-        int px = LV_CLAMP(0, rel_x, OSC_WAVE_AREA_W);
+        return LV_CLAMP(0, lv_obj_get_x(line) + lv_obj_get_width(line), OSC_WAVE_AREA_W);
+    }
 
-        lv_obj_t *line  = osc_cursor_line[cursor_index][OSC_AXIS_X];
-        lv_obj_t *label = osc_cursor_label[cursor_index][OSC_AXIS_X];
-        int line_w  = lv_obj_get_width(line);
-        int line_h  = lv_obj_get_height(line);
-        int label_w = lv_obj_get_width(label);
-        int label_h = lv_obj_get_height(label);
+    int pixel = OSC_WAVE_AREA_H - (lv_obj_get_y(line) + lv_obj_get_height(line));
+    return LV_CLAMP(0, pixel, OSC_WAVE_AREA_H);
+}
 
-        /* 旧位置 */
-        int line_x_old  = lv_obj_get_x(line);
-        int line_y_old  = lv_obj_get_y(line);
-        int label_x_old = lv_obj_get_x(label);
-        int label_y_old = lv_obj_get_y(label);
+void presenter_osc_cursor_move_to_pixel(osc_cursor_t cursor, osc_axis_t axis, int pixel)
+{
+    if (!osc_wave_area || cursor >= OSC_CURSOR_COUNT || axis >= OSC_AXIS_COUNT) return;
 
-        /* 新位置 */
-        int line_x_new  = px - line_w;
-        int line_y_new  = (OSC_WAVE_AREA_H - line_h) / 2;
-        int label_x_new = (px - 20) - label_w;
-        int label_y_new = (OSC_WAVE_AREA_H - label_h) / 2;
+    int limit = axis == OSC_AXIS_X ? OSC_WAVE_AREA_W : OSC_WAVE_AREA_H;
+    pixel = LV_CLAMP(0, pixel, limit);
 
-        /* 4 个 bbox 并集(相对 wave_area) */
-        int x1 = LV_MIN(LV_MIN(line_x_old, line_x_new), LV_MIN(label_x_old, label_x_new));
-        int y1 = LV_MIN(LV_MIN(line_y_old, line_y_new), LV_MIN(label_y_old, label_y_new));
-        int x2 = LV_MAX(LV_MAX(line_x_old + line_w, line_x_new + line_w),
-                        LV_MAX(label_x_old + label_w, label_x_new + label_w));
-        int y2 = LV_MAX(LV_MAX(line_y_old + line_h, line_y_new + line_h),
-                        LV_MAX(label_y_old + label_h, label_y_new + label_h));
+    lv_obj_t *line = osc_cursor_line[cursor][axis];
+    lv_obj_t *label = osc_cursor_label[cursor][axis];
+    if (!line || !label) return;
 
-        /* 转绝对屏幕坐标 + ext padding */
-        lv_area_t inv_area = {
-            .x1 = wa.x1 + x1 - BBOX_PAD,
-            .y1 = wa.y1 + y1 - BBOX_PAD,
-            .x2 = wa.x1 + x2 + BBOX_PAD,
-            .y2 = wa.y1 + y2 + BBOX_PAD,
-        };
-        lv_obj_invalidate_area(osc_wave_area, &inv_area);
+    int line_w = lv_obj_get_width(line);
+    int line_h = lv_obj_get_height(line);
+    int label_w = lv_obj_get_width(label);
+    int label_h = lv_obj_get_height(label);
+    int line_x_old = lv_obj_get_x(line);
+    int line_y_old = lv_obj_get_y(line);
+    int label_x_old = lv_obj_get_x(label);
+    int label_y_old = lv_obj_get_y(label);
 
-        /* line: align(LV_ALIGN_OUT_LEFT_MID, px, 0) */
-        lv_obj_set_pos(line,  line_x_new,  line_y_new);
-        /* label: align(LV_ALIGN_OUT_LEFT_MID, px - 20, 0) */
-        lv_obj_set_pos(label, label_x_new, label_y_new);
-
-        ui_channel_t ch = osc_data_get_selected_channel();
-        if (ch >= UI_CH_COUNT) return;
-        float t = ui_geom_px_to_time(px, osc_data_get_time_scale(), osc_data_get_time_offset());
-        osc_data_set_cursor_value(ch, cursor_index == OSC_CURSOR_A ? OSC_CURSOR_DATA_AX : OSC_CURSOR_DATA_BX, t);
+    int line_x_new;
+    int line_y_new;
+    int label_x_new;
+    int label_y_new;
+    if (axis == OSC_AXIS_X) {
+        line_x_new = LV_CLAMP(0, pixel - line_w, OSC_WAVE_AREA_W - line_w);
+        line_y_new = (OSC_WAVE_AREA_H - line_h) / 2;
+        label_x_new = LV_CLAMP(0, pixel - label_w - 4, OSC_WAVE_AREA_W - label_w);
+        label_y_new = (OSC_WAVE_AREA_H - label_h) / 2;
     } else {
-        /* Y 轴沿用旧 slider 的 0=底、H=顶坐标系给 ui_geom_px_to_voltage，
-         * 与改造前物理量计算 1:1 一致。 */
-        int rel_y_clamped = LV_CLAMP(0, rel_y, OSC_WAVE_AREA_H);
-        int slider_equivalent = OSC_WAVE_AREA_H - rel_y_clamped;
+        line_x_new = (OSC_WAVE_AREA_W - line_w) / 2;
+        line_y_new = LV_CLAMP(0, OSC_WAVE_AREA_H - pixel - line_h,
+                              OSC_WAVE_AREA_H - line_h);
+        label_x_new = OSC_WAVE_AREA_W - label_w - 4;
+        label_y_new = LV_CLAMP(0, line_y_new - label_h - 2,
+                               OSC_WAVE_AREA_H - label_h);
+    }
 
-        lv_obj_t *line  = osc_cursor_line[cursor_index][OSC_AXIS_Y];
-        lv_obj_t *label = osc_cursor_label[cursor_index][OSC_AXIS_Y];
-        int line_w  = lv_obj_get_width(line);
-        int line_h  = lv_obj_get_height(line);
-        int label_w = lv_obj_get_width(label);
-        int label_h = lv_obj_get_height(label);
+    int x1 = LV_MIN(LV_MIN(line_x_old, line_x_new), LV_MIN(label_x_old, label_x_new));
+    int y1 = LV_MIN(LV_MIN(line_y_old, line_y_new), LV_MIN(label_y_old, label_y_new));
+    int x2 = LV_MAX(LV_MAX(line_x_old + line_w, line_x_new + line_w),
+                    LV_MAX(label_x_old + label_w, label_x_new + label_w));
+    int y2 = LV_MAX(LV_MAX(line_y_old + line_h, line_y_new + line_h),
+                    LV_MAX(label_y_old + label_h, label_y_new + label_h));
 
-        /* 旧位置 */
-        int line_x_old  = lv_obj_get_x(line);
-        int line_y_old  = lv_obj_get_y(line);
-        int label_x_old = lv_obj_get_x(label);
-        int label_y_old = lv_obj_get_y(label);
+    lv_area_t wave_area;
+    lv_obj_get_coords(osc_wave_area, &wave_area);
+    const int bbox_pad = 8;
+    lv_area_t inv_area = {
+        .x1 = wave_area.x1 + x1 - bbox_pad,
+        .y1 = wave_area.y1 + y1 - bbox_pad,
+        .x2 = wave_area.x1 + x2 + bbox_pad,
+        .y2 = wave_area.y1 + y2 + bbox_pad,
+    };
+    lv_obj_invalidate_area(osc_wave_area, &inv_area);
 
-        /* 新位置 */
-        int line_x_new  = (OSC_WAVE_AREA_W - line_w) / 2;
-        int line_y_new  = (OSC_WAVE_AREA_H - slider_equivalent) - line_h;
-        int label_x_new = (OSC_WAVE_AREA_W - label_w) / 2 + (OSC_WAVE_AREA_W - 20);
-        int label_y_new = (OSC_WAVE_AREA_H - slider_equivalent - 20) - label_h;
+    lv_obj_set_pos(line, line_x_new, line_y_new);
+    lv_obj_set_pos(label, label_x_new, label_y_new);
 
-        /* 4 个 bbox 并集(相对 wave_area) */
-        int x1 = LV_MIN(LV_MIN(line_x_old, line_x_new), LV_MIN(label_x_old, label_x_new));
-        int y1 = LV_MIN(LV_MIN(line_y_old, line_y_new), LV_MIN(label_y_old, label_y_new));
-        int x2 = LV_MAX(LV_MAX(line_x_old + line_w, line_x_new + line_w),
-                        LV_MAX(label_x_old + label_w, label_x_new + label_w));
-        int y2 = LV_MAX(LV_MAX(line_y_old + line_h, line_y_new + line_h),
-                        LV_MAX(label_y_old + label_h, label_y_new + label_h));
-
-        /* 转绝对屏幕坐标 + ext padding */
-        lv_area_t inv_area = {
-            .x1 = wa.x1 + x1 - BBOX_PAD,
-            .y1 = wa.y1 + y1 - BBOX_PAD,
-            .x2 = wa.x1 + x2 + BBOX_PAD,
-            .y2 = wa.y1 + y2 + BBOX_PAD,
-        };
-        lv_obj_invalidate_area(osc_wave_area, &inv_area);
-
-        /* line: align(LV_ALIGN_OUT_TOP_MID, 0, OSC_WAVE_AREA_H - slider_equivalent) */
-        lv_obj_set_pos(line,  line_x_new,  line_y_new);
-        /* label: align(LV_ALIGN_OUT_TOP_MID, OSC_WAVE_AREA_W - 20, OSC_WAVE_AREA_H - slider_equivalent - 20) */
-        lv_obj_set_pos(label, label_x_new, label_y_new);
-
-        ui_channel_t ch = osc_data_get_selected_channel();
-        if (ch >= UI_CH_COUNT) return;
-        float v = ui_geom_px_to_voltage(slider_equivalent, osc_data_get_voltage_scale(ch), osc_data_get_voltage_offset(ch));
-        osc_data_set_cursor_value(ch, cursor_index == OSC_CURSOR_A ? OSC_CURSOR_DATA_AY : OSC_CURSOR_DATA_BY, v);
+    ui_channel_t ch = osc_data_get_selected_channel();
+    if (ch >= UI_CH_COUNT) return;
+    if (axis == OSC_AXIS_X) {
+        float time = ui_geom_px_to_time(pixel, osc_data_get_time_scale(), osc_data_get_time_offset());
+        osc_data_set_cursor_value(ch,
+                                  cursor == OSC_CURSOR_A ? OSC_CURSOR_DATA_AX : OSC_CURSOR_DATA_BX,
+                                  time);
+    } else {
+        float voltage = ui_geom_px_to_voltage(pixel,
+                                              osc_data_get_voltage_scale(ch),
+                                              osc_data_get_voltage_offset(ch));
+        osc_data_set_cursor_value(ch,
+                                  cursor == OSC_CURSOR_A ? OSC_CURSOR_DATA_AY : OSC_CURSOR_DATA_BY,
+                                  voltage);
     }
 }
 
+static void osc_cursor_line_pressing_shared_cb(lv_event_t *e)
+{
+    int encoded = (int)(intptr_t)lv_event_get_user_data(e);
+    osc_cursor_t cursor = encoded % OSC_CURSOR_COUNT;
+    osc_axis_t axis = encoded / OSC_CURSOR_COUNT;
+
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev || !osc_wave_area) return;
+
+    lv_point_t point;
+    lv_indev_get_point(indev, &point);
+    lv_area_t wave_area;
+    lv_obj_get_coords(osc_wave_area, &wave_area);
+
+    int pixel = axis == OSC_AXIS_X
+                    ? (int)point.x - wave_area.x1
+                    : OSC_WAVE_AREA_H - ((int)point.y - wave_area.y1);
+    presenter_osc_cursor_move_to_pixel(cursor, axis, pixel);
+}
 
 void event_init_osc_wave_display(void)
 {
@@ -276,7 +239,7 @@ void event_init_osc_wave_display(void)
     for (int ci = 0; ci < OSC_CURSOR_COUNT; ci++) {
         for (int ax = 0; ax < 2; ax++) {
             void *ud = (void *)(intptr_t)(ci + 2 * ax);
-            lv_obj_add_event_cb(osc_cursor_line[ci][ax], osc_cursor_line_pressing_cb, LV_EVENT_PRESSING, ud);
+            lv_obj_add_event_cb(osc_cursor_line[ci][ax], osc_cursor_line_pressing_shared_cb, LV_EVENT_PRESSING, ud);
         }
     }
 }

@@ -2,6 +2,17 @@
 #define VIEW_OSC_VERTICAL_TOOLBAR_H
 
 #include "lvgl/lvgl.h"
+#include "common/ui_conf.h"
+#include "data/osc_data.h"
+
+extern lv_obj_t *osc_vertical_btn_ch[UI_CH_COUNT];
+extern lv_obj_t *osc_vertical_btn_scale_dec;
+extern lv_obj_t *osc_vertical_btn_scale_inc;
+extern lv_obj_t *osc_vertical_btn_offset_dec;
+extern lv_obj_t *osc_vertical_btn_offset_inc;
+extern lv_obj_t *osc_vertical_btn_coupling[OSC_COUPLING_COUNT];
+extern lv_obj_t *osc_vertical_value_scale;
+extern lv_obj_t *osc_vertical_value_offset;
 
 /**
  * 创建垂直设置界面
