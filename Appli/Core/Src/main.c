@@ -42,6 +42,7 @@
 #include "lvgl.h"
 #include "core/ui_kernel.h"
 #include "tp_reset.h"
+#include "fpga_spi_loopback.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -133,17 +134,6 @@ int main(void)
 
   /* Enable I-Cache---------------------------------------------------------*/
   SCB_EnableICache();
-
-  /* Configure MPU before enabling D-Cache.
-   *
-   * M55 default attribute map marks 0x80000000-0xDFFFFFFF — including HyperRAM
-   * at 0x90000000 — as Normal Cacheable Write-Back. CPU writes to the LTDC
-   * framebuffer go into D-cache and never reach HyperRAM until a clean; LTDC
-   * scans HyperRAM via AXI and sees stale data → screen stays blank/white.
-   * Mark the HyperRAM region Non-Cacheable so CPU writes go straight through.
-   *
-   * Debug and Release both need this — FSBL doesn't configure MPU for us. */
-  sys_mpu_config();
 
   /* Enable D-Cache---------------------------------------------------------*/
   SCB_EnableDCache();
@@ -252,6 +242,7 @@ int main(void)
    * time per module). 5 ms matches the lv_timer_handler_run_in_period below
    * so the kernel tick lands once per LVGL service cycle. */
   lv_timer_create(ui_kernel_tick_lv_cb, 5, NULL);
+  fpga_spi_loopback_init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -268,10 +259,13 @@ int main(void)
      *
      * ui_kernel_tick is dispatched as a 5 ms LVGL timer (see lv_timer_create
      * above), so don't double-invoke from this loop. */
-    lv_timer_handler_run_in_period(5);
+    //lv_timer_handler_run_in_period(5);
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    fpga_spi_loopback_selftest();
+    lv_timer_handler();
   }
   /* USER CODE END 3 */
 }
