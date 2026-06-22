@@ -59,6 +59,7 @@
 /* External variables --------------------------------------------------------*/
 extern TIM_HandleTypeDef htim3;
 /* USER CODE BEGIN EV */
+extern TIM_HandleTypeDef htim7;
 
 /* USER CODE END EV */
 
@@ -158,6 +159,7 @@ void SecureFault_Handler(void)
 /**
   * @brief This function handles System service call via SWI instruction.
   */
+#ifndef TX_INCLUDE_USER_DEFINE_FILE
 void SVC_Handler(void)
 {
   /* USER CODE BEGIN SVCall_IRQn 0 */
@@ -167,6 +169,7 @@ void SVC_Handler(void)
 
   /* USER CODE END SVCall_IRQn 1 */
 }
+#endif /* TX_INCLUDE_USER_DEFINE_FILE */
 
 /**
   * @brief This function handles Debug monitor.
@@ -184,6 +187,7 @@ void DebugMon_Handler(void)
 /**
   * @brief This function handles Pendable request for system service.
   */
+#ifndef TX_INCLUDE_USER_DEFINE_FILE
 void PendSV_Handler(void)
 {
   /* USER CODE BEGIN PendSV_IRQn 0 */
@@ -193,10 +197,12 @@ void PendSV_Handler(void)
 
   /* USER CODE END PendSV_IRQn 1 */
 }
+#endif /* TX_INCLUDE_USER_DEFINE_FILE */
 
 /**
   * @brief This function handles System tick timer.
   */
+#ifndef TX_INCLUDE_USER_DEFINE_FILE
 void SysTick_Handler(void)
 {
   /* USER CODE BEGIN SysTick_IRQn 0 */
@@ -207,6 +213,7 @@ void SysTick_Handler(void)
 
   /* USER CODE END SysTick_IRQn 1 */
 }
+#endif /* TX_INCLUDE_USER_DEFINE_FILE */
 
 /******************************************************************************/
 /* STM32N6xx Peripheral Interrupt Handlers                                    */
@@ -229,6 +236,11 @@ void TIM3_IRQHandler(void)
   /* USER CODE END TIM3_IRQn 1 */
 }
 
+void TIM7_IRQHandler(void)
+{
+  HAL_TIM_IRQHandler(&htim7);
+}
+
 /* USER CODE BEGIN 1 */
 
 /**
@@ -238,6 +250,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM3) {
         lv_tick_inc(1);
+    } else if (htim->Instance == TIM7) {
+        HAL_IncTick();
     }
 }
 

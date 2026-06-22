@@ -43,6 +43,7 @@
 #include "core/ui_kernel.h"
 #include "tp_reset.h"
 #include "fpga_spi_loopback.h"
+#include "tx_api.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -243,6 +244,7 @@ int main(void)
    * so the kernel tick lands once per LVGL service cycle. */
   lv_timer_create(ui_kernel_tick_lv_cb, 5, NULL);
   fpga_spi_loopback_init();
+  tx_kernel_enter();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -264,8 +266,6 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    fpga_spi_loopback_selftest();
-    lv_timer_handler();
   }
   /* USER CODE END 3 */
 }

@@ -67,6 +67,7 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # include path, so `lvgl.h` resolves bare but `lvgl/lvgl.h` does not.
     # This define flips those headers to the bare-include branch.
     LV_LVGL_H_INCLUDE_SIMPLE
+    TX_INCLUDE_USER_DEFINE_FILE
 )
 
 # Enable CMake support for ASM and C languages
@@ -241,6 +242,31 @@ file(GLOB LVGL_PORT_SOURCES CONFIGURE_DEPENDS "${LVGL_PORT_DIR}/*.c")
 set(USER_SHIMS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/UserShims")
 file(GLOB USER_SHIMS_SOURCES CONFIGURE_DEPENDS "${USER_SHIMS_DIR}/*.c")
 
+# ThreadX - middleware is vendored under the project root, while project-specific
+# startup/config/app glue lives under Appli/ThreadX and Appli/AZURE_RTOS.
+# SysTick is owned by ThreadX; HAL tick is moved to TIM7 in
+# Core/Src/stm32n6xx_hal_timebase_tim.c and LVGL keeps using TIM3.
+set(THREADX_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/THREADX")
+if(NOT IS_DIRECTORY "${THREADX_ROOT}")
+    message(FATAL_ERROR "ThreadX middleware not found: ${THREADX_ROOT}")
+endif()
+set(THREADX_APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ThreadX/App")
+set(AZURE_RTOS_APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/AZURE_RTOS/App")
+file(GLOB THREADX_COMMON_SOURCES CONFIGURE_DEPENDS
+     "${THREADX_ROOT}/common/src/*.c")
+file(GLOB THREADX_PORT_SOURCES CONFIGURE_DEPENDS
+     "${THREADX_ROOT}/ports/cortex_m55/gnu/src/*.c"
+     "${THREADX_ROOT}/ports/cortex_m55/gnu/src/*.S")
+file(GLOB THREADX_APP_SOURCES CONFIGURE_DEPENDS
+     "${THREADX_APP_DIR}/*.c"
+     "${THREADX_APP_DIR}/*.S"
+     "${AZURE_RTOS_APP_DIR}/*.c")
+set(THREADX_SOURCES
+    ${THREADX_COMMON_SOURCES}
+    ${THREADX_PORT_SOURCES}
+    ${THREADX_APP_SOURCES}
+)
+
 # User_UI — application GUI layer (MVP architecture). Entry points are
 # ui_kernel_init() / ui_kernel_tick() in core/ui_kernel.c. Modules self-register
 # via UI_MODULE_REGISTER constructor attribute, so __libc_init_array runs them
@@ -257,6 +283,10 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${LVGL_CONF}
     ${LVGL_ROOT}
     ${LVGL_PORT_DIR}
+    ${THREADX_APP_DIR}
+    ${AZURE_RTOS_APP_DIR}
+    ${THREADX_ROOT}/common/inc
+    ${THREADX_ROOT}/ports/cortex_m55/gnu/inc
     ${USER_UI_DIR}
     ${ARM2D_ROOT}/Library/Include
     ${CMSIS_DSP_ROOT}/Include
@@ -266,10 +296,12 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fpga_spi_loopback.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/stm32n6xx_hal_timebase_tim.c
     ${BSP_SOURCES}
     ${LVGL_SOURCES}
     ${LVGL_PORT_SOURCES}
     ${USER_SHIMS_SOURCES}
+    ${THREADX_SOURCES}
     ${USER_UI_SOURCES}
     ${ARM2D_SOURCES}
     ${CMSIS_DSP_SOURCES}
@@ -292,10 +324,6 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 if((CMAKE_C_STANDARD EQUAL 90) OR (CMAKE_C_STANDARD EQUAL 99))
     message(ERROR "Generated code requires C11 or higher")
 endif()
-
-
-
-
 
 
 

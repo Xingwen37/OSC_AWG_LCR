@@ -90,37 +90,17 @@ void sys_clock_config_debug(void)
  */
 void sys_delay_us(uint32_t us)
 {
-    uint32_t reload;
+    uint32_t start;
     uint32_t ticks;
-    uint32_t told;
-    uint32_t tnow;
-    uint32_t tcnt = 0;
 
-    reload = SysTick->LOAD;
-    ticks = us * (SystemCoreClock / 1000000);
-    told = SysTick->VAL;
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-    while (1)
+    ticks = us * (SystemCoreClock / 1000000U);
+    start = DWT->CYCCNT;
+
+    while ((uint32_t)(DWT->CYCCNT - start) < ticks)
     {
-        tnow = SysTick->VAL;
-        if (tnow != told)
-        {
-            if (tnow < told)
-            {
-                tcnt += told - tnow;
-            }
-            else
-            {
-                tcnt += reload - tnow + told;
-            }
-
-            told = tnow;
-
-            if (tcnt >= ticks)
-            {
-                break;
-            }
-        }
     }
 }
 
