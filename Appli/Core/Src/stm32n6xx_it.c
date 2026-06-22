@@ -33,6 +33,11 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#ifdef TX_INCLUDE_USER_DEFINE_FILE
+#define SVC_Handler     CubeMX_SVC_Handler
+#define PendSV_Handler  CubeMX_PendSV_Handler
+#define SysTick_Handler CubeMX_SysTick_Handler
+#endif
 
 /* USER CODE END PD */
 
@@ -159,7 +164,6 @@ void SecureFault_Handler(void)
 /**
   * @brief This function handles System service call via SWI instruction.
   */
-#ifndef TX_INCLUDE_USER_DEFINE_FILE
 void SVC_Handler(void)
 {
   /* USER CODE BEGIN SVCall_IRQn 0 */
@@ -169,7 +173,6 @@ void SVC_Handler(void)
 
   /* USER CODE END SVCall_IRQn 1 */
 }
-#endif /* TX_INCLUDE_USER_DEFINE_FILE */
 
 /**
   * @brief This function handles Debug monitor.
@@ -187,7 +190,6 @@ void DebugMon_Handler(void)
 /**
   * @brief This function handles Pendable request for system service.
   */
-#ifndef TX_INCLUDE_USER_DEFINE_FILE
 void PendSV_Handler(void)
 {
   /* USER CODE BEGIN PendSV_IRQn 0 */
@@ -197,12 +199,10 @@ void PendSV_Handler(void)
 
   /* USER CODE END PendSV_IRQn 1 */
 }
-#endif /* TX_INCLUDE_USER_DEFINE_FILE */
 
 /**
   * @brief This function handles System tick timer.
   */
-#ifndef TX_INCLUDE_USER_DEFINE_FILE
 void SysTick_Handler(void)
 {
   /* USER CODE BEGIN SysTick_IRQn 0 */
@@ -213,7 +213,6 @@ void SysTick_Handler(void)
 
   /* USER CODE END SysTick_IRQn 1 */
 }
-#endif /* TX_INCLUDE_USER_DEFINE_FILE */
 
 /******************************************************************************/
 /* STM32N6xx Peripheral Interrupt Handlers                                    */
@@ -236,12 +235,12 @@ void TIM3_IRQHandler(void)
   /* USER CODE END TIM3_IRQn 1 */
 }
 
+/* USER CODE BEGIN 1 */
+
 void TIM7_IRQHandler(void)
 {
-  HAL_TIM_IRQHandler(&htim7);
+    HAL_TIM_IRQHandler(&htim7);
 }
-
-/* USER CODE BEGIN 1 */
 
 /**
  * @brief  TIM3 period elapsed callback — drives LVGL tick at 1 kHz.
