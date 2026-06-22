@@ -94,6 +94,7 @@ set(BSP_MODULES
     RGBLCD
     TOUCH
     EEPROM
+    SI5351
 )
 
 set(BSP_SOURCES "")

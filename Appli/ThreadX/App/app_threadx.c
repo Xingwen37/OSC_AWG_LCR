@@ -2,7 +2,9 @@
 
 #include "led.h"
 #include "fpga_spi_loopback.h"
+#include "i2c.h"
 #include "lvgl.h"
+#include "si5351.h"
 
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
 #define GUI_THREAD_PRIORITY     5
@@ -38,6 +40,26 @@ volatile ULONG g_threadx_worker_ticks;
 volatile ULONG g_threadx_monitor_ticks;
 volatile ULONG g_threadx_monitor_gui_snapshot;
 volatile ULONG g_threadx_monitor_worker_snapshot;
+volatile ULONG g_si5351_probe_ticks;
+volatile uint32_t g_si5351_probe_check_status;
+volatile uint32_t g_si5351_probe_read_status;
+volatile uint32_t g_si5351_probe_status_reg;
+volatile uint32_t g_si5351_probe_ready;
+volatile uint32_t g_si5351_probe_revid;
+volatile uint32_t g_si5351_probe_hal_error;
+volatile uint32_t g_si5351_probe_i2c_state;
+volatile uint32_t g_si5351_probe_i2c_mode;
+volatile uint32_t g_i2c2_scan_ticks;
+volatile uint32_t g_i2c2_scan_found_count;
+volatile uint32_t g_i2c2_scan_first_addr;
+volatile uint32_t g_i2c2_scan_si5351_found;
+volatile uint32_t g_i2c2_scan_last_error;
+volatile uint32_t g_si5351_bb_ticks;
+volatile uint32_t g_si5351_bb_ack;
+volatile uint32_t g_si5351_bb_sda_after_ack;
+volatile uint32_t g_si5351_bb_read_status;
+volatile uint32_t g_si5351_bb_status_reg;
+volatile uint32_t g_si5351_bb_status_ready;
 
 UINT app_threadx_init(VOID *memory_ptr)
 {
@@ -109,11 +131,25 @@ static VOID led1_thread_entry(ULONG id)
 static VOID worker_thread_entry(ULONG id)
 {
     TX_PARAMETER_NOT_USED(id);
+    si5351_bb_init();
 
     while (1)
     {
+        uint8_t status = 0U;
+
         g_threadx_worker_ticks++;
-        tx_thread_sleep(10);
+        g_si5351_bb_ack = (si5351_bb_check() == SI5351_OK) ? 1U : 0U;
+        g_si5351_bb_read_status = (uint32_t)si5351_bb_read_register(0U, &status);
+        g_si5351_bb_status_reg = status;
+        g_si5351_bb_status_ready = (g_si5351_bb_read_status == SI5351_OK)
+                                       ? si5351_status_ready(status)
+                                       : 0U;
+        g_si5351_bb_sda_after_ack = 0U;
+        g_si5351_bb_ticks++;
+        g_i2c2_scan_si5351_found = g_si5351_bb_ack;
+        g_i2c2_scan_found_count = g_si5351_bb_ack;
+        g_i2c2_scan_ticks = g_si5351_bb_ticks;
+        tx_thread_sleep(200);
     }
 }
 
