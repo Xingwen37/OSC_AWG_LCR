@@ -7,7 +7,7 @@
 
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
 #define GUI_THREAD_PRIORITY     5
-#define TEST_THREAD_STACK_SIZE  512
+#define TEST_THREAD_STACK_SIZE  2048
 #define LED0_THREAD_PRIORITY    10
 #define LED1_THREAD_PRIORITY    11
 #define WORKER_THREAD_PRIORITY  12
@@ -59,6 +59,13 @@ volatile uint32_t g_si5351_bb_sda_after_ack;
 volatile uint32_t g_si5351_bb_read_status;
 volatile uint32_t g_si5351_bb_status_reg;
 volatile uint32_t g_si5351_bb_status_ready;
+volatile uint32_t g_i2c2_probe_isr;
+volatile uint32_t g_i2c2_probe_cr1;
+volatile uint32_t g_i2c2_probe_cr2;
+volatile uint32_t g_i2c2_probe_timingr;
+volatile uint32_t g_i2c2_probe_isr_after_init;
+volatile uint32_t g_i2c2_probe_isr_after_check;
+volatile uint32_t g_i2c2_probe_error_after_check;
 
 UINT app_threadx_init(VOID *memory_ptr)
 {
@@ -129,24 +136,44 @@ static VOID led1_thread_entry(ULONG id)
 static VOID worker_thread_entry(ULONG id)
 {
     TX_PARAMETER_NOT_USED(id);
-    si5351_bb_init();
+    HAL_I2C_DeInit(&hi2c2);
+    __HAL_RCC_I2C2_FORCE_RESET();
+    __HAL_RCC_I2C2_RELEASE_RESET();
+    MX_I2C2_Init();
+    g_i2c2_probe_isr_after_init = I2C2->ISR;
 
     while (1)
     {
         uint8_t status = 0U;
 
         g_threadx_worker_ticks++;
-        g_si5351_bb_ack = (si5351_bb_check() == SI5351_OK) ? 1U : 0U;
-        g_si5351_bb_read_status = (uint32_t)si5351_bb_read_register(0U, &status);
-        g_si5351_bb_status_reg = status;
-        g_si5351_bb_status_ready = (g_si5351_bb_read_status == SI5351_OK)
-                                       ? si5351_status_ready(status)
-                                       : 0U;
+        g_si5351_probe_check_status = (uint32_t)si5351_check();
+        g_i2c2_probe_isr_after_check = I2C2->ISR;
+        g_i2c2_probe_error_after_check = HAL_I2C_GetError(&hi2c2);
+        g_si5351_probe_read_status = (uint32_t)si5351_read_status(&status);
+        g_si5351_probe_status_reg = status;
+        g_si5351_probe_ready = (g_si5351_probe_read_status == SI5351_OK)
+                                   ? si5351_status_ready(status)
+                                   : 0U;
+        g_si5351_probe_revid = status & SI5351_STATUS_REVID_MASK;
+        g_si5351_probe_hal_error = HAL_I2C_GetError(&hi2c2);
+        g_si5351_probe_i2c_state = (uint32_t)HAL_I2C_GetState(&hi2c2);
+        g_si5351_probe_i2c_mode = (uint32_t)HAL_I2C_GetMode(&hi2c2);
+        g_i2c2_probe_isr = I2C2->ISR;
+        g_i2c2_probe_cr1 = I2C2->CR1;
+        g_i2c2_probe_cr2 = I2C2->CR2;
+        g_i2c2_probe_timingr = I2C2->TIMINGR;
+        g_si5351_probe_ticks++;
+
+        g_si5351_bb_ack = 0U;
+        g_si5351_bb_read_status = 0U;
+        g_si5351_bb_status_reg = 0U;
+        g_si5351_bb_status_ready = 0U;
         g_si5351_bb_sda_after_ack = 0U;
-        g_si5351_bb_ticks++;
-        g_i2c2_scan_si5351_found = g_si5351_bb_ack;
-        g_i2c2_scan_found_count = g_si5351_bb_ack;
-        g_i2c2_scan_ticks = g_si5351_bb_ticks;
+        g_i2c2_scan_si5351_found = (g_si5351_probe_check_status == SI5351_OK) ? 1U : 0U;
+        g_i2c2_scan_found_count = g_i2c2_scan_si5351_found;
+        g_i2c2_scan_ticks = g_si5351_probe_ticks;
+        g_i2c2_scan_last_error = g_si5351_probe_hal_error;
         tx_thread_sleep(200);
     }
 }
