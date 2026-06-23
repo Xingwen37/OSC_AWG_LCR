@@ -157,13 +157,6 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  fpga_spi_loopback_init();
-#ifdef DEBUG
-  while (1)
-  {
-    __NOP();
-  }
-#endif
   MX_LTDC_Init();
   MX_DMA2D_Init();
   MX_XSPI1_Init();
@@ -172,6 +165,8 @@ int main(void)
   MX_SDMMC2_SD_Init();
   MX_SPI2_Init();
   MX_SPI3_Init();
+  MX_SPI4_Init();
+  MX_SPI5_Init();
   MX_USART1_UART_Init();
   MX_I2C2_Init();
   MX_USART2_UART_Init();
