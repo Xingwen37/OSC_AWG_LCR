@@ -157,6 +157,13 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  fpga_spi_loopback_init();
+#ifdef DEBUG
+  while (1)
+  {
+    __NOP();
+  }
+#endif
   MX_LTDC_Init();
   MX_DMA2D_Init();
   MX_XSPI1_Init();
@@ -165,8 +172,6 @@ int main(void)
   MX_SDMMC2_SD_Init();
   MX_SPI2_Init();
   MX_SPI3_Init();
-  MX_SPI4_Init();
-  MX_SPI5_Init();
   MX_USART1_UART_Init();
   MX_I2C2_Init();
   MX_USART2_UART_Init();
@@ -243,7 +248,6 @@ int main(void)
    * time per module). 5 ms matches the lv_timer_handler_run_in_period below
    * so the kernel tick lands once per LVGL service cycle. */
   lv_timer_create(ui_kernel_tick_lv_cb, 5, NULL);
-  fpga_spi_loopback_init();
   tx_kernel_enter();
   /* USER CODE END 2 */
 
