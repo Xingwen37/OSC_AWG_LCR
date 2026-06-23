@@ -8,6 +8,7 @@
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
 #define GUI_THREAD_PRIORITY     5
 #define TEST_THREAD_STACK_SIZE  2048
+#define SI5351_TEST_FREQ_HZ     200000000UL
 #define LED0_THREAD_PRIORITY    10
 #define LED1_THREAD_PRIORITY    11
 #define WORKER_THREAD_PRIORITY  12
@@ -48,6 +49,12 @@ volatile uint32_t g_si5351_probe_revid;
 volatile uint32_t g_si5351_probe_hal_error;
 volatile uint32_t g_si5351_probe_i2c_state;
 volatile uint32_t g_si5351_probe_i2c_mode;
+volatile uint32_t g_si5351_test_init_status;
+volatile uint32_t g_si5351_test_set_freq_status;
+volatile uint32_t g_si5351_test_frequency_hz;
+volatile uint32_t g_si5351_test_oe_ctrl;
+volatile uint32_t g_si5351_test_plla_regs[2];
+volatile uint32_t g_si5351_test_ms0_regs[2];
 volatile uint32_t g_i2c2_scan_ticks;
 volatile uint32_t g_i2c2_scan_found_count;
 volatile uint32_t g_i2c2_scan_first_addr;
@@ -141,6 +148,48 @@ static VOID worker_thread_entry(ULONG id)
     __HAL_RCC_I2C2_RELEASE_RESET();
     MX_I2C2_Init();
     g_i2c2_probe_isr_after_init = I2C2->ISR;
+
+    tx_thread_sleep(10);
+    g_si5351_probe_check_status = (uint32_t)si5351_check();
+    if (g_si5351_probe_check_status == SI5351_OK)
+    {
+        g_si5351_test_init_status = (uint32_t)si5351_init();
+        if (g_si5351_test_init_status == SI5351_OK)
+        {
+            g_si5351_test_set_freq_status =
+                (uint32_t)si5351_set_frequency(SI5351_CLK0,
+                                               SI5351_TEST_FREQ_HZ,
+                                               SI5351_DRIVE_8MA);
+            if (g_si5351_test_set_freq_status == SI5351_OK)
+            {
+                uint8_t reg;
+                uint8_t value;
+
+                g_si5351_test_frequency_hz = SI5351_TEST_FREQ_HZ;
+                if (si5351_read_register(3U, &value) == SI5351_OK)
+                {
+                    g_si5351_test_oe_ctrl = value;
+                }
+                if (si5351_read_register(16U, &value) == SI5351_OK)
+                {
+                    g_si5351_test_oe_ctrl |= (uint32_t)value << 8;
+                }
+                for (reg = 0U; reg < 8U; reg++)
+                {
+                    if (si5351_read_register((uint8_t)(26U + reg), &value) == SI5351_OK)
+                    {
+                        g_si5351_test_plla_regs[reg / 4U] |=
+                            (uint32_t)value << ((reg % 4U) * 8U);
+                    }
+                    if (si5351_read_register((uint8_t)(42U + reg), &value) == SI5351_OK)
+                    {
+                        g_si5351_test_ms0_regs[reg / 4U] |=
+                            (uint32_t)value << ((reg % 4U) * 8U);
+                    }
+                }
+            }
+        }
+    }
 
     while (1)
     {
