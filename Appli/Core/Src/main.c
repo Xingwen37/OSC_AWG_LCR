@@ -42,6 +42,7 @@
 #include "lvgl.h"
 #include "core/ui_kernel.h"
 #include "tp_reset.h"
+#include "fpga_spi_loopback.h"
 #include "tx_api.h"
 /* USER CODE END Includes */
 

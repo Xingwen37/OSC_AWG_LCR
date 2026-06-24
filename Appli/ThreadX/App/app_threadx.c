@@ -1,6 +1,7 @@
 #include "app_threadx.h"
 
 #include "led.h"
+#include "fpga_spi_loopback.h"
 #include "i2c.h"
 #include "lvgl.h"
 #include "si5351.h"
@@ -111,6 +112,7 @@ static VOID gui_thread_entry(ULONG id)
     while (1)
     {
         g_threadx_gui_ticks++;
+        fpga_spi_loopback_selftest();
         lv_timer_handler();
         tx_thread_sleep(1);
     }
