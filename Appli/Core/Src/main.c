@@ -43,7 +43,6 @@
 #include "core/ui_kernel.h"
 #include "tp_reset.h"
 #include "tx_api.h"
-#include "fpga_spi_test.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -172,18 +171,6 @@ int main(void)
   MX_USART2_UART_Init();
   SystemIsolation_Config();
   /* USER CODE BEGIN 2 */
-#if FPGA_SPI_TEST_MODE
-#if FPGA_SPI5_PIN_DIAG_MODE
-  fpga_spi5_pin_diagnostic();
-#else
-  (void)fpga_spi_test_run();
-#endif
-  while (1)
-  {
-    __WFI();
-  }
-#endif
-
   /* Kick off touch IC reset pulse NOW so the 100ms settle window overlaps
    * with rgblcd_init / lv_init / lv_port_disp_init below; tp_init() (called
    * from lv_port_indev_init) blocks on tp_reset_pulse_wait() if the window

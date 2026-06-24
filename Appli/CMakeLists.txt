@@ -68,10 +68,6 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # This define flips those headers to the bare-include branch.
     LV_LVGL_H_INCLUDE_SIMPLE
     TX_INCLUDE_USER_DEFINE_FILE
-    FPGA_SPI_TEST_MODE=1
-    FPGA_SPI_TEST_WORDS=256
-    FPGA_SPI_TEST_SLOW_DIAGNOSTIC=1
-    FPGA_SPI5_PIN_DIAG_MODE=0
 )
 
 # Enable CMake support for ASM and C languages
@@ -300,7 +296,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fpga_spi_test.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/stm32n6xx_hal_timebase_tim.c
     ${BSP_SOURCES}
     ${LVGL_SOURCES}
