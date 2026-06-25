@@ -106,6 +106,25 @@ extern volatile uint32_t g_fpga_spi_gpdma_test_result;
 extern volatile uint32_t g_fpga_spi_gpdma_test_pass_mask;
 extern volatile uint32_t g_fpga_spi_gpdma_test_fail_mask;
 
+extern volatile uint8_t g_ad9288_capture_samples[4096];
+extern volatile uint32_t g_ad9288_capture_count;
+extern volatile uint32_t g_ad9288_capture_seq;
+extern volatile int32_t g_ad9288_min;
+extern volatile int32_t g_ad9288_max;
+extern volatile int32_t g_ad9288_mean;
+extern volatile uint32_t g_ad9288_range;
+extern volatile uint32_t g_ad9288_zero_crossings;
+extern volatile uint32_t g_ad9288_pass_count;
+extern volatile uint32_t g_ad9288_fail_count;
+extern volatile uint32_t g_ad9288_last_result;
+extern volatile uint32_t g_ad9288_last_error;
+extern volatile uint32_t g_ad9288_last_status;
+extern volatile uint32_t g_ad9288_last_id;
+extern volatile uint32_t g_ad9288_last_hal_status;
+extern volatile uint32_t g_ad9288_last_word_index;
+extern volatile uint32_t g_ad9288_flat_run_max;
+extern volatile uint32_t g_ad9288_saturation_count;
+
 void fpga_spi_loopback_init(void);
 fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void);
 void fpga_spi_gpdma_startup_test(void);
