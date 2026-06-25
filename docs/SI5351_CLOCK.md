@@ -62,17 +62,17 @@ capture was written to:
 
 ## Startup test hook
 
-`Appli/ThreadX/App/app_threadx.c` contains a guarded SI5351 startup test:
+`Appli/ThreadX/App/app_threadx.c` contains the SI5351 startup test used by the
+FPGA AD/DA external-clock build:
 
 ```c
-#define SI5351_ENABLE_FPGA_CLK_TEST 0
+#define SI5351_ENABLE_FPGA_CLK_TEST 1
 ```
 
-Keep the default at `0` for normal firmware. Set it to `1` only during board or
-FPGA clock-input diagnostics. The current diagnostic frequencies are:
+The current AD/DA bring-up frequencies are:
 
-- CLK0 = 10 MHz
-- CLK1 = 25 MHz
+- CLK0 = 50 MHz
+- CLK1 = 50 MHz
 - CLK2 = 50 MHz
 
 ## Troubleshooting checklist
