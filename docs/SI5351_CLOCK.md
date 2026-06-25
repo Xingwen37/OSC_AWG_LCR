@@ -40,6 +40,26 @@ faulty SI5351 device:
 | CLK0 single API output | 100 MHz observed, 10 ns period |
 | Multi-output | CLK0 = 10 MHz, CLK1 = 25 MHz, CLK2 = 50 MHz all observed |
 
+## FPGA input verification
+
+The SI5351 CLK0/CLK1/CLK2 outputs were also verified at the FPGA input pins
+with the Vivado diagnostic project:
+
+`D:/project/FPGA_Agent/xc7a100t/system_design/projects/c7a100t_si5351_clk_diag`
+
+| SI5351 output | FPGA pin | Expected | ILA 1 ms delta | Result |
+| --- | --- | --- | --- | --- |
+| CLK0 | E16 | 10 MHz | 10000-10001 | Pass |
+| CLK1 | D16 | 25 MHz | 25001 | Pass |
+| CLK2 | B15 | 50 MHz | 50004 | Pass |
+
+The FPGA design samples each clock input in the 200 MHz system-clock domain and
+latches the number of rising edges in a 1 ms window. A passing capture has
+`clk0_ok`, `clk1_ok`, `clk2_ok`, and `all_ok` all high. The last verified CSV
+capture was written to:
+
+`D:/project/FPGA_Agent/xc7a100t/system_design/build/c7a100t_si5351_clk_diag/output/si5351_ila_capture.csv`
+
 ## Startup test hook
 
 `Appli/ThreadX/App/app_threadx.c` contains a guarded SI5351 startup test:
@@ -67,4 +87,3 @@ If I2C works but no clock appears:
 5. For 25 MHz or faster outputs, avoid slow timebase/ROLL mode on the scope.
    Use DC coupling, 10x probe, short ground, and a sampling rate high enough to
    avoid aliasing.
-
