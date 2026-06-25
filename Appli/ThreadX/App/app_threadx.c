@@ -9,7 +9,12 @@
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
 #define GUI_THREAD_PRIORITY     5
 #define TEST_THREAD_STACK_SIZE  2048
-#define SI5351_TEST_FREQ_HZ     200000000UL
+#ifndef SI5351_ENABLE_FPGA_CLK_TEST
+#define SI5351_ENABLE_FPGA_CLK_TEST 0
+#endif
+#define SI5351_TEST_CLK0_FREQ_HZ    10000000UL
+#define SI5351_TEST_CLK1_FREQ_HZ    25000000UL
+#define SI5351_TEST_CLK2_FREQ_HZ    50000000UL
 #define LED0_THREAD_PRIORITY    10
 #define LED1_THREAD_PRIORITY    11
 #define WORKER_THREAD_PRIORITY  12
@@ -54,8 +59,9 @@ volatile uint32_t g_si5351_test_init_status;
 volatile uint32_t g_si5351_test_set_freq_status;
 volatile uint32_t g_si5351_test_frequency_hz;
 volatile uint32_t g_si5351_test_oe_ctrl;
+volatile uint32_t g_si5351_test_clk_ctrl_regs;
 volatile uint32_t g_si5351_test_plla_regs[2];
-volatile uint32_t g_si5351_test_ms0_regs[2];
+volatile uint32_t g_si5351_test_ms_regs[6];
 volatile uint32_t g_i2c2_scan_ticks;
 volatile uint32_t g_i2c2_scan_found_count;
 volatile uint32_t g_i2c2_scan_first_addr;
@@ -146,6 +152,9 @@ static VOID led1_thread_entry(ULONG id)
 static VOID worker_thread_entry(ULONG id)
 {
     TX_PARAMETER_NOT_USED(id);
+
+#if SI5351_ENABLE_FPGA_CLK_TEST
+    tx_thread_sleep(10);
     HAL_I2C_DeInit(&hi2c2);
     __HAL_RCC_I2C2_FORCE_RESET();
     __HAL_RCC_I2C2_RELEASE_RESET();
@@ -159,23 +168,62 @@ static VOID worker_thread_entry(ULONG id)
         g_si5351_test_init_status = (uint32_t)si5351_init();
         if (g_si5351_test_init_status == SI5351_OK)
         {
+#if SI5351_ENABLE_FPGA_CLK_TEST
             g_si5351_test_set_freq_status =
-                (uint32_t)si5351_set_frequency(SI5351_CLK0,
-                                               SI5351_TEST_FREQ_HZ,
-                                               SI5351_DRIVE_8MA);
+                (uint32_t)si5351_configure_outputs((const si5351_output_config_t[]) {
+                                                       {
+                                                           .clk = SI5351_CLK0,
+                                                           .freq_hz = SI5351_TEST_CLK0_FREQ_HZ,
+                                                           .drive = SI5351_DRIVE_8MA,
+                                                           .enabled = 1U,
+                                                       },
+                                                       {
+                                                           .clk = SI5351_CLK1,
+                                                           .freq_hz = SI5351_TEST_CLK1_FREQ_HZ,
+                                                           .drive = SI5351_DRIVE_8MA,
+                                                           .enabled = 1U,
+                                                       },
+                                                       {
+                                                           .clk = SI5351_CLK2,
+                                                           .freq_hz = SI5351_TEST_CLK2_FREQ_HZ,
+                                                           .drive = SI5351_DRIVE_8MA,
+                                                           .enabled = 1U,
+                                                       },
+                                                   },
+                                                   3U);
             if (g_si5351_test_set_freq_status == SI5351_OK)
             {
                 uint8_t reg;
                 uint8_t value;
 
-                g_si5351_test_frequency_hz = SI5351_TEST_FREQ_HZ;
+                g_si5351_test_frequency_hz = SI5351_TEST_CLK0_FREQ_HZ;
                 if (si5351_read_register(3U, &value) == SI5351_OK)
                 {
                     g_si5351_test_oe_ctrl = value;
                 }
-                if (si5351_read_register(16U, &value) == SI5351_OK)
+                if (si5351_read_register(9U, &value) == SI5351_OK)
                 {
                     g_si5351_test_oe_ctrl |= (uint32_t)value << 8;
+                }
+                if (si5351_read_register(15U, &value) == SI5351_OK)
+                {
+                    g_si5351_test_oe_ctrl |= (uint32_t)value << 16;
+                }
+                if (si5351_read_register(24U, &value) == SI5351_OK)
+                {
+                    g_si5351_test_oe_ctrl |= (uint32_t)value << 24;
+                }
+                g_si5351_test_clk_ctrl_regs = 0U;
+                for (reg = 0U; reg < 3U; reg++)
+                {
+                    if (si5351_read_register((uint8_t)(16U + reg), &value) == SI5351_OK)
+                    {
+                        g_si5351_test_clk_ctrl_regs |= (uint32_t)value << (reg * 8U);
+                    }
+                }
+                for (reg = 0U; reg < 6U; reg++)
+                {
+                    g_si5351_test_ms_regs[reg] = 0U;
                 }
                 for (reg = 0U; reg < 8U; reg++)
                 {
@@ -186,11 +234,25 @@ static VOID worker_thread_entry(ULONG id)
                     }
                     if (si5351_read_register((uint8_t)(42U + reg), &value) == SI5351_OK)
                     {
-                        g_si5351_test_ms0_regs[reg / 4U] |=
+                        g_si5351_test_ms_regs[reg / 4U] |=
+                            (uint32_t)value << ((reg % 4U) * 8U);
+                    }
+                    if (si5351_read_register((uint8_t)(50U + reg), &value) == SI5351_OK)
+                    {
+                        g_si5351_test_ms_regs[2U + (reg / 4U)] |=
+                            (uint32_t)value << ((reg % 4U) * 8U);
+                    }
+                    if (si5351_read_register((uint8_t)(58U + reg), &value) == SI5351_OK)
+                    {
+                        g_si5351_test_ms_regs[4U + (reg / 4U)] |=
                             (uint32_t)value << ((reg % 4U) * 8U);
                     }
                 }
             }
+#else
+            g_si5351_test_set_freq_status = SI5351_OK;
+            g_si5351_test_frequency_hz = 0U;
+#endif
         }
     }
 
@@ -228,6 +290,13 @@ static VOID worker_thread_entry(ULONG id)
         g_i2c2_scan_last_error = g_si5351_probe_hal_error;
         tx_thread_sleep(200);
     }
+#else
+    while (1)
+    {
+        g_threadx_worker_ticks++;
+        tx_thread_sleep(200);
+    }
+#endif
 }
 
 static VOID monitor_thread_entry(ULONG id)

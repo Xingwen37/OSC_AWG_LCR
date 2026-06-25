@@ -4,6 +4,7 @@
 
 #define SI5351_REG_DEVICE_STATUS        0U
 #define SI5351_REG_OUTPUT_ENABLE        3U
+#define SI5351_REG_OEB_PIN_ENABLE       9U
 #define SI5351_REG_PLL_INPUT_SOURCE     15U
 #define SI5351_REG_CLK0_CONTROL         16U
 #define SI5351_REG_CLK3_CONTROL         19U
@@ -11,7 +12,6 @@
 #define SI5351_REG_PLLA_PARAMETERS      26U
 #define SI5351_REG_MS0_PARAMETERS       42U
 #define SI5351_REG_PLL_RESET            177U
-#define SI5351_REG_XTAL_LOAD            183U
 #define SI5351_REG_FANOUT_ENABLE        187U
 
 #define SI5351_PLL_RESET_PLLA           0x20U
@@ -21,18 +21,21 @@
 #define SI5351_CLK_CONTROL_SRC_MS       0x0CU
 #define SI5351_MS_DIVBY4                0x0CU
 #define SI5351_FANOUT_ENABLE_ALL        0xD0U
+#define SI5351_OEB_PIN_IGNORE_ALL       0xFFU
 
 #define SI5351_MIN_FREQ_HZ              2500UL
 #define SI5351_MAX_FREQ_HZ              200000000UL
+#define SI5351_MULTI_MAX_FREQ_HZ        112500000UL
 #define SI5351_MIN_PLL_HZ               600000000ULL
 #define SI5351_MAX_PLL_HZ               900000000ULL
 #define SI5351_DEFAULT_PLL_HZ           900000000ULL
+#define SI5351_PLL_SEARCH_STEP_HZ       1000000ULL
 #define SI5351_MS_DENOMINATOR_MAX       1048575UL
 #define SI5351_BB_ADDR_7BIT             0x60U
-
 extern I2C_HandleTypeDef hi2c2;
 
 static uint32_t g_si5351_xtal_freq_hz = SI5351_DEFAULT_XTAL_FREQ_HZ;
+static si5351_output_config_t g_si5351_outputs[3];
 
 typedef struct
 {
@@ -40,6 +43,16 @@ typedef struct
     uint32_t p2;
     uint32_t p3;
 } si5351_params_t;
+
+typedef struct
+{
+    uint8_t enabled;
+    uint32_t freq_hz;
+    si5351_drive_t drive;
+    uint8_t r_div_code;
+    uint8_t ms_even_integer;
+    si5351_params_t ms_params;
+} si5351_output_plan_t;
 
 static void si5351_bb_delay(void);
 static void si5351_bb_drive_scl(uint8_t high);
@@ -49,6 +62,18 @@ static void si5351_bb_start(void);
 static void si5351_bb_stop(void);
 static uint8_t si5351_bb_write_byte_raw(uint8_t data);
 static uint8_t si5351_bb_read_byte_raw(uint8_t ack);
+static si5351_status_t si5351_find_r_div(uint64_t pll_freq_hz,
+                                          uint32_t freq_hz,
+                                          uint8_t *r_div_code);
+static si5351_status_t si5351_build_output_plan(uint64_t pll_freq_hz,
+                                                 const si5351_output_config_t *cfg,
+                                                 si5351_output_plan_t *plan);
+static si5351_status_t si5351_build_multi_plan(const si5351_output_config_t *outputs,
+                                                uint8_t count,
+                                                uint64_t *pll_freq_hz,
+                                                si5351_output_plan_t *plans);
+static si5351_status_t si5351_apply_multi_plan(uint64_t pll_freq_hz,
+                                                const si5351_output_plan_t *plans);
 
 static si5351_status_t si5351_hal_status(HAL_StatusTypeDef status)
 {
@@ -165,6 +190,34 @@ static uint8_t si5351_ms_base_for_clk(si5351_clk_t clk)
     return (uint8_t)(SI5351_REG_MS0_PARAMETERS + ((uint8_t)clk * 8U));
 }
 
+static si5351_status_t si5351_find_r_div(uint64_t pll_freq_hz,
+                                          uint32_t freq_hz,
+                                          uint8_t *r_div_code)
+{
+    uint8_t code;
+    uint32_t r_div;
+
+    if ((freq_hz == 0U) || (r_div_code == NULL)
+        || (pll_freq_hz < SI5351_MIN_PLL_HZ) || (pll_freq_hz > SI5351_MAX_PLL_HZ))
+    {
+        return SI5351_INVALID_PARAM;
+    }
+
+    for (code = 0U, r_div = 1U; code <= 7U; code++, r_div <<= 1U)
+    {
+        uint64_t output_before_r = (uint64_t)freq_hz * r_div;
+
+        if ((pll_freq_hz >= (output_before_r * 8ULL))
+            && (pll_freq_hz <= (output_before_r * 2048ULL)))
+        {
+            *r_div_code = code;
+            return SI5351_OK;
+        }
+    }
+
+    return SI5351_INVALID_PARAM;
+}
+
 static si5351_status_t si5351_choose_plan(uint32_t freq_hz,
                                           uint64_t *pll_freq_hz,
                                           uint8_t *r_div_code,
@@ -187,6 +240,24 @@ static si5351_status_t si5351_choose_plan(uint32_t freq_hz,
         return ((*pll_freq_hz >= SI5351_MIN_PLL_HZ) && (*pll_freq_hz <= SI5351_MAX_PLL_HZ))
                    ? SI5351_OK
                    : SI5351_INVALID_PARAM;
+    }
+
+    for (code = 0U, r_div = 1U; code <= 7U; code++, r_div <<= 1U)
+    {
+        uint32_t div;
+
+        for (div = 8U; div <= 900U; div += 2U)
+        {
+            uint64_t pll = (uint64_t)freq_hz * r_div * div;
+
+            if ((pll >= SI5351_MIN_PLL_HZ) && (pll <= SI5351_MAX_PLL_HZ))
+            {
+                *pll_freq_hz = pll;
+                *r_div_code = code;
+                *div_by_4 = 0U;
+                return SI5351_OK;
+            }
+        }
     }
 
     for (code = 0U, r_div = 1U; code <= 7U; code++, r_div <<= 1U)
@@ -215,6 +286,242 @@ static si5351_status_t si5351_choose_plan(uint32_t freq_hz,
     return SI5351_INVALID_PARAM;
 }
 
+static si5351_status_t si5351_build_output_plan(uint64_t pll_freq_hz,
+                                                 const si5351_output_config_t *cfg,
+                                                 si5351_output_plan_t *plan)
+{
+    uint32_t a;
+    uint32_t b;
+    uint32_t c;
+    uint8_t r_div_code;
+    si5351_status_t status;
+
+    if ((cfg == NULL) || (plan == NULL) || (cfg->clk > SI5351_CLK2)
+        || (cfg->drive > SI5351_DRIVE_8MA))
+    {
+        return SI5351_INVALID_PARAM;
+    }
+
+    plan->enabled = (cfg->enabled != 0U) ? 1U : 0U;
+    plan->freq_hz = cfg->freq_hz;
+    plan->drive = cfg->drive;
+    plan->r_div_code = 0U;
+    plan->ms_even_integer = 0U;
+    plan->ms_params.p1 = 0U;
+    plan->ms_params.p2 = 0U;
+    plan->ms_params.p3 = 1U;
+
+    if (plan->enabled == 0U)
+    {
+        return SI5351_OK;
+    }
+
+    if ((cfg->freq_hz < SI5351_MIN_FREQ_HZ) || (cfg->freq_hz > SI5351_MULTI_MAX_FREQ_HZ))
+    {
+        return SI5351_INVALID_PARAM;
+    }
+
+    status = si5351_find_r_div(pll_freq_hz, cfg->freq_hz, &r_div_code);
+    if (status != SI5351_OK)
+    {
+        return status;
+    }
+
+    status = si5351_calc_ratio(pll_freq_hz,
+                               cfg->freq_hz * (1UL << r_div_code),
+                               &a, &b, &c);
+    if (status != SI5351_OK)
+    {
+        return status;
+    }
+    status = si5351_calc_params(a, b, c, &plan->ms_params);
+    if (status != SI5351_OK)
+    {
+        return status;
+    }
+
+    plan->r_div_code = r_div_code;
+    if ((b == 0U) && ((a & 1U) == 0U))
+    {
+        plan->ms_even_integer = 1U;
+    }
+
+    return SI5351_OK;
+}
+
+static si5351_status_t si5351_build_multi_plan(const si5351_output_config_t *outputs,
+                                                uint8_t count,
+                                                uint64_t *pll_freq_hz,
+                                                si5351_output_plan_t *plans)
+{
+    uint8_t i;
+    uint8_t enabled_count = 0U;
+    uint64_t pll;
+
+    if ((outputs == NULL) || (pll_freq_hz == NULL) || (plans == NULL) || (count == 0U)
+        || (count > 3U))
+    {
+        return SI5351_INVALID_PARAM;
+    }
+
+    for (i = 0U; i < 3U; i++)
+    {
+        plans[i].enabled = 0U;
+        plans[i].freq_hz = 0U;
+        plans[i].drive = SI5351_DRIVE_2MA;
+        plans[i].r_div_code = 0U;
+        plans[i].ms_even_integer = 0U;
+        plans[i].ms_params.p1 = 0U;
+        plans[i].ms_params.p2 = 0U;
+        plans[i].ms_params.p3 = 1U;
+    }
+
+    for (i = 0U; i < count; i++)
+    {
+        if ((outputs[i].clk > SI5351_CLK2) || (outputs[i].drive > SI5351_DRIVE_8MA))
+        {
+            return SI5351_INVALID_PARAM;
+        }
+        if (outputs[i].enabled != 0U)
+        {
+            uint8_t j;
+
+            if ((outputs[i].freq_hz < SI5351_MIN_FREQ_HZ)
+                || (outputs[i].freq_hz > SI5351_MULTI_MAX_FREQ_HZ))
+            {
+                return SI5351_INVALID_PARAM;
+            }
+            for (j = 0U; j < i; j++)
+            {
+                if ((outputs[j].enabled != 0U) && (outputs[j].clk == outputs[i].clk))
+                {
+                    return SI5351_INVALID_PARAM;
+                }
+            }
+            enabled_count++;
+        }
+    }
+
+    if (enabled_count == 0U)
+    {
+        *pll_freq_hz = SI5351_DEFAULT_PLL_HZ;
+        return SI5351_OK;
+    }
+
+    for (pll = SI5351_MAX_PLL_HZ; pll >= SI5351_MIN_PLL_HZ; pll -= SI5351_PLL_SEARCH_STEP_HZ)
+    {
+        si5351_output_plan_t trial[3];
+        uint8_t ok = 1U;
+
+        for (i = 0U; i < 3U; i++)
+        {
+            trial[i] = plans[i];
+        }
+
+        for (i = 0U; i < count; i++)
+        {
+            si5351_status_t status;
+
+            status = si5351_build_output_plan(pll, &outputs[i], &trial[(uint8_t)outputs[i].clk]);
+            if (status != SI5351_OK)
+            {
+                ok = 0U;
+                break;
+            }
+        }
+
+        if (ok != 0U)
+        {
+            for (i = 0U; i < 3U; i++)
+            {
+                plans[i] = trial[i];
+            }
+            *pll_freq_hz = pll;
+            return SI5351_OK;
+        }
+
+        if (pll == SI5351_MIN_PLL_HZ)
+        {
+            break;
+        }
+    }
+
+    return SI5351_INVALID_PARAM;
+}
+
+static si5351_status_t si5351_apply_multi_plan(uint64_t pll_freq_hz,
+                                                const si5351_output_plan_t *plans)
+{
+    uint32_t a;
+    uint32_t b;
+    uint32_t c;
+    uint8_t clk;
+    uint8_t oe = 0xFFU;
+    si5351_params_t pll_params;
+    si5351_status_t status;
+
+    if ((plans == NULL) || (pll_freq_hz < SI5351_MIN_PLL_HZ)
+        || (pll_freq_hz > SI5351_MAX_PLL_HZ))
+    {
+        return SI5351_INVALID_PARAM;
+    }
+
+    status = si5351_calc_ratio(pll_freq_hz, g_si5351_xtal_freq_hz, &a, &b, &c);
+    if (status != SI5351_OK)
+    {
+        return status;
+    }
+    status = si5351_calc_params(a, b, c, &pll_params);
+    if (status != SI5351_OK)
+    {
+        return status;
+    }
+
+    if (si5351_write_register(SI5351_REG_OUTPUT_ENABLE, 0xFFU) != SI5351_OK)
+    {
+        return SI5351_ERROR;
+    }
+    if (si5351_write_params(SI5351_REG_PLLA_PARAMETERS, &pll_params, 0U, 0U) != SI5351_OK)
+    {
+        return SI5351_ERROR;
+    }
+
+    for (clk = 0U; clk <= (uint8_t)SI5351_CLK2; clk++)
+    {
+        uint8_t control = SI5351_CLK_CONTROL_PDN;
+
+        if (plans[clk].enabled != 0U)
+        {
+            if (si5351_write_params(si5351_ms_base_for_clk((si5351_clk_t)clk),
+                                    &plans[clk].ms_params,
+                                    plans[clk].r_div_code,
+                                    0U) != SI5351_OK)
+            {
+                return SI5351_ERROR;
+            }
+
+            control = SI5351_CLK_CONTROL_SRC_MS | (uint8_t)plans[clk].drive;
+            if (plans[clk].ms_even_integer != 0U)
+            {
+                control |= SI5351_CLK_CONTROL_INT;
+            }
+            oe &= (uint8_t)~(1U << clk);
+        }
+
+        if (si5351_write_register((uint8_t)(SI5351_REG_CLK0_CONTROL + clk), control) != SI5351_OK)
+        {
+            return SI5351_ERROR;
+        }
+    }
+
+    if (si5351_write_register(SI5351_REG_PLL_RESET, SI5351_PLL_RESET_PLLA) != SI5351_OK)
+    {
+        return SI5351_ERROR;
+    }
+
+    return si5351_write_register(SI5351_REG_OUTPUT_ENABLE, oe);
+}
+
 si5351_status_t si5351_init(void)
 {
     return si5351_init_with_xtal(SI5351_DEFAULT_XTAL_FREQ_HZ, SI5351_XTAL_LOAD_10PF);
@@ -230,8 +537,19 @@ si5351_status_t si5351_init_with_xtal(uint32_t xtal_freq_hz, si5351_xtal_load_t 
     }
 
     g_si5351_xtal_freq_hz = xtal_freq_hz;
+    for (clk = 0U; clk <= (uint8_t)SI5351_CLK2; clk++)
+    {
+        g_si5351_outputs[clk].clk = (si5351_clk_t)clk;
+        g_si5351_outputs[clk].freq_hz = 0U;
+        g_si5351_outputs[clk].drive = SI5351_DRIVE_2MA;
+        g_si5351_outputs[clk].enabled = 0U;
+    }
 
     if (si5351_disable_all_outputs() != SI5351_OK)
+    {
+        return SI5351_ERROR;
+    }
+    if (si5351_write_register(SI5351_REG_OEB_PIN_ENABLE, SI5351_OEB_PIN_IGNORE_ALL) != SI5351_OK)
     {
         return SI5351_ERROR;
     }
@@ -248,10 +566,7 @@ si5351_status_t si5351_init_with_xtal(uint32_t xtal_freq_hz, si5351_xtal_load_t 
     {
         return SI5351_ERROR;
     }
-    if (si5351_write_register(SI5351_REG_XTAL_LOAD, (uint8_t)xtal_load) != SI5351_OK)
-    {
-        return SI5351_ERROR;
-    }
+    (void)xtal_load;
     if (si5351_write_register(SI5351_REG_FANOUT_ENABLE, SI5351_FANOUT_ENABLE_ALL) != SI5351_OK)
     {
         return SI5351_ERROR;
@@ -275,6 +590,54 @@ uint8_t si5351_status_ready(uint8_t status)
     return ((status & (SI5351_STATUS_SYS_INIT | SI5351_STATUS_LOS_XTAL)) == 0U) ? 1U : 0U;
 }
 
+si5351_status_t si5351_configure_outputs(const si5351_output_config_t *outputs, uint8_t count)
+{
+    si5351_output_config_t next_outputs[3];
+    si5351_output_plan_t plans[3];
+    si5351_status_t status;
+    uint64_t pll_freq_hz;
+    uint8_t i;
+
+    if ((outputs == NULL) || (count == 0U) || (count > 3U))
+    {
+        return SI5351_INVALID_PARAM;
+    }
+
+    for (i = 0U; i < 3U; i++)
+    {
+        next_outputs[i].clk = (si5351_clk_t)i;
+        next_outputs[i].freq_hz = 0U;
+        next_outputs[i].drive = SI5351_DRIVE_2MA;
+        next_outputs[i].enabled = 0U;
+    }
+    for (i = 0U; i < count; i++)
+    {
+        if (outputs[i].clk > SI5351_CLK2)
+        {
+            return SI5351_INVALID_PARAM;
+        }
+        next_outputs[(uint8_t)outputs[i].clk] = outputs[i];
+    }
+
+    status = si5351_build_multi_plan(next_outputs, 3U, &pll_freq_hz, plans);
+    if (status != SI5351_OK)
+    {
+        return status;
+    }
+    status = si5351_apply_multi_plan(pll_freq_hz, plans);
+    if (status != SI5351_OK)
+    {
+        return status;
+    }
+
+    for (i = 0U; i < 3U; i++)
+    {
+        g_si5351_outputs[i] = next_outputs[i];
+    }
+
+    return SI5351_OK;
+}
+
 si5351_status_t si5351_set_frequency(si5351_clk_t clk, uint32_t freq_hz, si5351_drive_t drive)
 {
     uint64_t pll_freq_hz;
@@ -292,6 +655,22 @@ si5351_status_t si5351_set_frequency(si5351_clk_t clk, uint32_t freq_hz, si5351_
     if ((clk > SI5351_CLK2) || (drive > SI5351_DRIVE_8MA))
     {
         return SI5351_INVALID_PARAM;
+    }
+
+    if (freq_hz <= SI5351_MULTI_MAX_FREQ_HZ)
+    {
+        si5351_output_config_t outputs[3];
+        uint8_t i;
+
+        for (i = 0U; i < 3U; i++)
+        {
+            outputs[i] = g_si5351_outputs[i];
+        }
+        outputs[(uint8_t)clk].clk = clk;
+        outputs[(uint8_t)clk].freq_hz = freq_hz;
+        outputs[(uint8_t)clk].drive = drive;
+        outputs[(uint8_t)clk].enabled = 1U;
+        return si5351_configure_outputs(outputs, 3U);
     }
 
     status = si5351_choose_plan(freq_hz, &pll_freq_hz, &r_div_code, &div_by_4);
@@ -362,12 +741,28 @@ si5351_status_t si5351_set_frequency(si5351_clk_t clk, uint32_t freq_hz, si5351_
         return SI5351_ERROR;
     }
 
-    return si5351_output_enable(clk, 1U);
+    status = si5351_output_enable(clk, 1U);
+    if (status == SI5351_OK)
+    {
+        uint8_t i;
+
+        for (i = 0U; i < 3U; i++)
+        {
+            g_si5351_outputs[i].enabled = 0U;
+        }
+        g_si5351_outputs[(uint8_t)clk].clk = clk;
+        g_si5351_outputs[(uint8_t)clk].freq_hz = freq_hz;
+        g_si5351_outputs[(uint8_t)clk].drive = drive;
+        g_si5351_outputs[(uint8_t)clk].enabled = 1U;
+    }
+
+    return status;
 }
 
 si5351_status_t si5351_output_enable(si5351_clk_t clk, uint8_t enable)
 {
     uint8_t value;
+    si5351_status_t status;
 
     if (clk > SI5351_CLK2)
     {
@@ -387,17 +782,35 @@ si5351_status_t si5351_output_enable(si5351_clk_t clk, uint8_t enable)
         value |= (uint8_t)(1U << (uint8_t)clk);
     }
 
-    return si5351_write_register(SI5351_REG_OUTPUT_ENABLE, value);
+    status = si5351_write_register(SI5351_REG_OUTPUT_ENABLE, value);
+    if (status == SI5351_OK)
+    {
+        g_si5351_outputs[(uint8_t)clk].enabled = (enable != 0U) ? 1U : 0U;
+    }
+
+    return status;
 }
 
 si5351_status_t si5351_disable_all_outputs(void)
 {
+    uint8_t clk;
+
     if (si5351_write_register(SI5351_REG_OUTPUT_ENABLE, 0xFFU) != SI5351_OK)
     {
         return SI5351_ERROR;
     }
 
-    return si5351_write_register(SI5351_REG_CLK_DISABLE_STATE0, 0x00U);
+    if (si5351_write_register(SI5351_REG_CLK_DISABLE_STATE0, 0x00U) != SI5351_OK)
+    {
+        return SI5351_ERROR;
+    }
+
+    for (clk = 0U; clk <= (uint8_t)SI5351_CLK2; clk++)
+    {
+        g_si5351_outputs[clk].enabled = 0U;
+    }
+
+    return SI5351_OK;
 }
 
 si5351_status_t si5351_read_register(uint8_t reg, uint8_t *value)
