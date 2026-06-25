@@ -19,6 +19,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "dma2d.h"
+#include "gpdma.h"
 #include "i2c.h"
 #include "ltdc.h"
 #include "sdmmc.h"
@@ -74,6 +75,14 @@
 /* USER CODE BEGIN PM */
 
 /* USER CODE END PM */
+extern DMA_HandleTypeDef handle_GPDMA1_Channel0 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel1 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel2 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel3 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel4 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel5 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel6 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel7 ;
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -157,6 +166,7 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_GPDMA1_Init();
   MX_LTDC_Init();
   MX_DMA2D_Init();
   MX_XSPI1_Init();
@@ -172,6 +182,16 @@ int main(void)
   MX_USART2_UART_Init();
   SystemIsolation_Config();
   /* USER CODE BEGIN 2 */
+  /* Required in both boot modes:
+   * - marks HyperRAM Non-cacheable for LTDC/DMA2D coherency;
+   * - marks the linker-managed .noncacheable section Non-cacheable for GPDMA.
+   * FSBL does not configure the application's MPU regions. */
+  sys_mpu_config();
+
+#ifdef FPGA_SPI_GPDMA_STARTUP_TEST
+  fpga_spi_gpdma_startup_test();
+#endif
+
   /* Kick off touch IC reset pulse NOW so the 100ms settle window overlaps
    * with rgblcd_init / lv_init / lv_port_disp_init below; tp_init() (called
    * from lv_port_indev_init) blocks on tp_reset_pulse_wait() if the window
@@ -322,6 +342,48 @@ void PeriphCommonClock_Config(void)
 
   /* set up PWR configuration */
   HAL_PWR_ConfigAttributes(PWR_ITEM_0,PWR_SEC_NPRIV);
+
+  /* set up GPDMA configuration */
+  /* set GPDMA1 channel 0 used by SPI2 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel0,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set GPDMA1 channel 1 used by SPI2 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel1,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set GPDMA1 channel 2 used by SPI3 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel2,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set GPDMA1 channel 3 used by SPI3 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel3,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set GPDMA1 channel 4 used by SPI4 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel4,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set GPDMA1 channel 5 used by SPI4 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel5,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set GPDMA1 channel 6 used by SPI5 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel6,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set GPDMA1 channel 7 used by SPI5 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel7,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
 
   /* set up GPIO configuration */
   HAL_GPIO_ConfigPinAttributes(GPIOA,GPIO_PIN_0,GPIO_PIN_SEC|GPIO_PIN_NPRIV);

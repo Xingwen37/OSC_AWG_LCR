@@ -10,6 +10,7 @@
 #include "fpga_spi_loopback.h"
 
 #include "gpio.h"
+#include "gpdma.h"
 #include "spi.h"
 #include <stddef.h>
 
@@ -28,6 +29,7 @@
 #define SPI_AXIL_RSP_LEN        12U
 #define SPI_RSP_MARKER          0x53U
 #define FPGA_SPI_DIAG_MODE      0U
+#define FPGA_SPI_USE_GPDMA      1U
 #define FPGA_SPI_DIAG_BYTES     4U
 
 #define CORE_ID_ADDR            0x00000000UL
@@ -127,8 +129,48 @@ volatile uint8_t g_fpga_spi_hw_last_tx[FPGA_SPI_CHANNEL_COUNT][FPGA_SPI_LAST_FRA
 volatile uint8_t g_fpga_spi_hw_last_rx[FPGA_SPI_CHANNEL_COUNT][FPGA_SPI_LAST_FRAME_BYTES];
 volatile uint8_t g_fpga_spi_diag_expected[FPGA_SPI_CHANNEL_COUNT][FPGA_SPI_DIAG_BYTES];
 
-static uint8_t s_tx_frame[FPGA_SPI_MAX_FRAME_LEN];
-static uint8_t s_rx_frame[FPGA_SPI_MAX_FRAME_LEN];
+static uint8_t s_tx_frame[FPGA_SPI_MAX_FRAME_LEN] GPDMA_BUFFER;
+static uint8_t s_rx_frame[FPGA_SPI_MAX_FRAME_LEN] GPDMA_BUFFER;
+
+volatile uint32_t g_fpga_spi_gpdma_test_done GPDMA_BUFFER;
+volatile uint32_t g_fpga_spi_gpdma_test_result GPDMA_BUFFER;
+volatile uint32_t g_fpga_spi_gpdma_test_pass_mask GPDMA_BUFFER;
+volatile uint32_t g_fpga_spi_gpdma_test_fail_mask GPDMA_BUFFER;
+
+static HAL_StatusTypeDef spi_transfer_dma(SPI_HandleTypeDef *hspi,
+                                          uint8_t *tx,
+                                          uint8_t *rx,
+                                          uint16_t length)
+{
+#if FPGA_SPI_USE_GPDMA
+  uint32_t start;
+  HAL_StatusTypeDef status;
+
+  gpdma_prepare_tx_buffer(tx, length);
+  gpdma_prepare_rx_buffer(rx, length);
+
+  status = HAL_SPI_TransmitReceive_DMA(hspi, tx, rx, length);
+  if (status != HAL_OK)
+  {
+    return status;
+  }
+
+  start = HAL_GetTick();
+  while (HAL_SPI_GetState(hspi) != HAL_SPI_STATE_READY)
+  {
+    if ((HAL_GetTick() - start) >= SPI_TIMEOUT_MS)
+    {
+      (void)HAL_SPI_Abort(hspi);
+      return HAL_TIMEOUT;
+    }
+  }
+
+  gpdma_complete_rx_buffer(rx, length);
+  return (HAL_SPI_GetError(hspi) == HAL_SPI_ERROR_NONE) ? HAL_OK : HAL_ERROR;
+#else
+  return HAL_SPI_TransmitReceive(hspi, tx, rx, length, SPI_TIMEOUT_MS);
+#endif
+}
 
 static void cs_high(const fpga_spi_channel_t *ch)
 {
@@ -302,8 +344,7 @@ static HAL_StatusTypeDef transfer_frame_ex(fpga_spi_channel_t *ch,
   }
 
   cs_low(ch);
-  status = HAL_SPI_TransmitReceive(ch->hspi, s_tx_frame, s_rx_frame,
-                                   frame_len, SPI_TIMEOUT_MS);
+  status = spi_transfer_dma(ch->hspi, s_tx_frame, s_rx_frame, frame_len);
   cs_high(ch);
   g_fpga_spi_hw_channel_hal_status[ch->index] = (uint32_t)status;
 
@@ -508,19 +549,26 @@ static fpga_spi_loopback_result_t wait_axil_response(fpga_spi_channel_t *ch,
 
 static fpga_spi_loopback_result_t raw_partial_frame(fpga_spi_channel_t *ch)
 {
-  uint8_t tx[3] = {SPI_MAGIC0, SPI_MAGIC1, SPI_CMD_AXIL_WRITE};
-  uint8_t rx[3] = {0U, 0U, 0U};
+  static uint8_t tx[32] GPDMA_BUFFER;
+  static uint8_t rx[32] GPDMA_BUFFER;
   HAL_StatusTypeDef status;
 
+  tx[0] = SPI_MAGIC0;
+  tx[1] = SPI_MAGIC1;
+  tx[2] = SPI_CMD_AXIL_WRITE;
+  rx[0] = 0U;
+  rx[1] = 0U;
+  rx[2] = 0U;
+
   cs_low(ch);
-  status = HAL_SPI_TransmitReceive(ch->hspi, tx, rx, sizeof(tx), SPI_TIMEOUT_MS);
+  status = spi_transfer_dma(ch->hspi, tx, rx, 3U);
   cs_high(ch);
   g_fpga_spi_hw_channel_hal_status[ch->index] = (uint32_t)status;
 
   for (uint32_t i = 0U; i < FPGA_SPI_LAST_FRAME_BYTES; ++i)
   {
-    g_fpga_spi_hw_last_tx[ch->index][i] = (i < sizeof(tx)) ? tx[i] : 0U;
-    g_fpga_spi_hw_last_rx[ch->index][i] = (i < sizeof(rx)) ? rx[i] : 0U;
+    g_fpga_spi_hw_last_tx[ch->index][i] = (i < 3U) ? tx[i] : 0U;
+    g_fpga_spi_hw_last_rx[ch->index][i] = (i < 3U) ? rx[i] : 0U;
   }
 
   if (status != HAL_OK)
@@ -831,23 +879,29 @@ static fpga_spi_loopback_result_t run_spi_diag_test(void)
 
   for (uint32_t i = 0U; i < FPGA_SPI_CHANNEL_COUNT; ++i)
   {
-    uint8_t tx[FPGA_SPI_DIAG_BYTES] = {
-      (uint8_t)(0x10U + i), (uint8_t)(0x20U + i),
-      (uint8_t)(0x30U + i), (uint8_t)(0x40U + i)
-    };
-    uint8_t rx[FPGA_SPI_DIAG_BYTES] = {0U};
+    static uint8_t tx[FPGA_SPI_CHANNEL_COUNT][32] GPDMA_BUFFER;
+    static uint8_t rx[FPGA_SPI_CHANNEL_COUNT][32] GPDMA_BUFFER;
     uint8_t expected[FPGA_SPI_DIAG_BYTES] = {
       signatures[i],
-      (uint8_t)(tx[0] ^ xor_masks[i]),
-      (uint8_t)(tx[1] ^ xor_masks[i]),
-      (uint8_t)(tx[2] ^ xor_masks[i])
+      (uint8_t)((0x10U + i) ^ xor_masks[i]),
+      (uint8_t)((0x20U + i) ^ xor_masks[i]),
+      (uint8_t)((0x30U + i) ^ xor_masks[i])
     };
     HAL_StatusTypeDef status;
     uint32_t mismatch = 0xFFFFFFFFUL;
 
+    tx[i][0] = (uint8_t)(0x10U + i);
+    tx[i][1] = (uint8_t)(0x20U + i);
+    tx[i][2] = (uint8_t)(0x30U + i);
+    tx[i][3] = (uint8_t)(0x40U + i);
+    for (uint32_t byte = 0U; byte < FPGA_SPI_DIAG_BYTES; ++byte)
+    {
+      rx[i][byte] = 0U;
+    }
+
     cs_low(&channels[i]);
-    status = HAL_SPI_TransmitReceive(channels[i].hspi, tx, rx,
-                                    FPGA_SPI_DIAG_BYTES, SPI_TIMEOUT_MS);
+    status = spi_transfer_dma(channels[i].hspi, tx[i], rx[i],
+                              FPGA_SPI_DIAG_BYTES);
     cs_high(&channels[i]);
 
     g_fpga_spi_hw_channel_hal_status[i] = (uint32_t)status;
@@ -856,13 +910,13 @@ static fpga_spi_loopback_result_t run_spi_diag_test(void)
     g_fpga_spi_hw_channel_first_mismatch_index[i] = 0xFFFFFFFFUL;
     for (uint32_t byte = 0U; byte < FPGA_SPI_LAST_FRAME_BYTES; ++byte)
     {
-      g_fpga_spi_hw_last_tx[i][byte] = (byte < FPGA_SPI_DIAG_BYTES) ? tx[byte] : 0U;
-      g_fpga_spi_hw_last_rx[i][byte] = (byte < FPGA_SPI_DIAG_BYTES) ? rx[byte] : 0U;
+      g_fpga_spi_hw_last_tx[i][byte] = (byte < FPGA_SPI_DIAG_BYTES) ? tx[i][byte] : 0U;
+      g_fpga_spi_hw_last_rx[i][byte] = (byte < FPGA_SPI_DIAG_BYTES) ? rx[i][byte] : 0U;
     }
     for (uint32_t byte = 0U; byte < FPGA_SPI_DIAG_BYTES; ++byte)
     {
       g_fpga_spi_diag_expected[i][byte] = expected[byte];
-      if ((mismatch == 0xFFFFFFFFUL) && (rx[byte] != expected[byte]))
+      if ((mismatch == 0xFFFFFFFFUL) && (rx[i][byte] != expected[byte]))
       {
         mismatch = byte;
       }
@@ -882,7 +936,7 @@ static fpga_spi_loopback_result_t run_spi_diag_test(void)
       if (mismatch < FPGA_SPI_DIAG_BYTES)
       {
         g_fpga_spi_hw_channel_expected[i] = expected[mismatch];
-        g_fpga_spi_hw_channel_actual[i] = rx[mismatch];
+        g_fpga_spi_hw_channel_actual[i] = rx[i][mismatch];
       }
       g_fpga_spi_hw_channel_phase[i] = TEST_PHASE_FAIL;
     }
@@ -930,4 +984,15 @@ fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void)
 
   return (fpga_spi_loopback_result_t)g_fpga_spi_hw_result;
 #endif
+}
+
+void fpga_spi_gpdma_startup_test(void)
+{
+  g_fpga_spi_gpdma_test_done = 0U;
+  g_fpga_spi_gpdma_test_result = (uint32_t)fpga_spi_loopback_selftest();
+  g_fpga_spi_gpdma_test_pass_mask = g_fpga_spi_hw_pass_mask;
+  g_fpga_spi_gpdma_test_fail_mask = g_fpga_spi_hw_fail_mask;
+  __DSB();
+  g_fpga_spi_gpdma_test_done = 0x47504431UL; /* "GPD1" */
+  __DSB();
 }

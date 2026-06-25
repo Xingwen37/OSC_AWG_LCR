@@ -148,6 +148,21 @@ void sys_mpu_config(void)
     region.IsShareable      = MPU_ACCESS_NOT_SHAREABLE;
     HAL_MPU_ConfigRegion(&region);
 
+    /* Region 1: linker-managed internal SRAM DMA buffers. The linker aligns
+     * both boundaries to 32 bytes, matching the Cortex-M55 cache line and
+     * Armv8-M MPU region granularity. Skip the region when no object uses
+     * GPDMA_BUFFER/.noncacheable. */
+    if ((uint32_t)&__enoncacheable > (uint32_t)&__snoncacheable)
+    {
+        region.Number           = MPU_REGION_NUMBER1;
+        region.BaseAddress      = (uint32_t)&__snoncacheable;
+        region.LimitAddress     = (uint32_t)&__enoncacheable - 1U;
+        region.AccessPermission = MPU_REGION_ALL_RW;
+        region.DisableExec      = MPU_INSTRUCTION_ACCESS_DISABLE;
+        region.IsShareable      = MPU_ACCESS_NOT_SHAREABLE;
+        HAL_MPU_ConfigRegion(&region);
+    }
+
     /* Enable MPU + keep background map for privileged accesses so internal
      * SRAM / Flash / peripherals stay accessible with their default attrs. */
     HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);

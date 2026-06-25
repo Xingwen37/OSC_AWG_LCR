@@ -192,12 +192,15 @@ SECTIONS
   PROVIDE( __data_source_size = __data_source_end - __data_source );
 
 
-  .noncacheable :
+  /* Internal SRAM reserved for DMA buffers. MPU region granularity and the
+   * Cortex-M55 D-cache line are both handled at 32-byte boundaries. */
+  .noncacheable (NOLOAD) : ALIGN(32)
   {
-    . = ALIGN(8);
+    . = ALIGN(32);
     __snoncacheable = .;/* create symbol for start of section */
     KEEP(*(.noncacheable))
-    . = ALIGN(8);
+    KEEP(*(.noncacheable.*))
+    . = ALIGN(32);
     __enoncacheable = .;  /* create symbol for end of section */
   } > RAM
 

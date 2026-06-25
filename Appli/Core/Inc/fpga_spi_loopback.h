@@ -101,8 +101,14 @@ extern volatile uint32_t g_fpga_spi_axil_response_retries[FPGA_SPI_CHANNEL_COUNT
 extern volatile uint8_t g_fpga_spi_hw_last_tx[FPGA_SPI_CHANNEL_COUNT][FPGA_SPI_LAST_FRAME_BYTES];
 extern volatile uint8_t g_fpga_spi_hw_last_rx[FPGA_SPI_CHANNEL_COUNT][FPGA_SPI_LAST_FRAME_BYTES];
 
+extern volatile uint32_t g_fpga_spi_gpdma_test_done;
+extern volatile uint32_t g_fpga_spi_gpdma_test_result;
+extern volatile uint32_t g_fpga_spi_gpdma_test_pass_mask;
+extern volatile uint32_t g_fpga_spi_gpdma_test_fail_mask;
+
 void fpga_spi_loopback_init(void);
 fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void);
+void fpga_spi_gpdma_startup_test(void);
 
 #ifdef __cplusplus
 }

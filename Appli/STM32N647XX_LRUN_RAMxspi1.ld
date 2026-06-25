@@ -50,13 +50,10 @@ _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 _sstack = _estack - _Min_Stack_Size;
 
 _Min_Heap_Size = 0x200;      /* required amount of heap  */
-_Min_Stack_Size = 0x8000;    /* required amount of stack (32 KiB) —
-                                lv_init / theme setup / lv_label_create chains
-                                recurse deeply (font cache, style cache, anim
-                                timeline) and easily blow the original 2 KiB,
-                                producing a HardFault loop that resets the chip
-                                before any user code can react. 32 KiB is well
-                                within the 2 MiB RAM region. */
+_Min_Stack_Size = 0x8000;    /* required amount of stack.
+                                LVGL init/theme/label creation can recurse
+                                deeply and blow the original 2 KiB stack.
+                                32 KiB is still small within the 2 MiB RAM. */
 
 /* Sections */
 SECTIONS
@@ -200,12 +197,15 @@ SECTIONS
   PROVIDE( __data_source_size = __data_source_end - __data_source );
 
 
-  .noncacheable :
+  /* Internal SRAM reserved for DMA buffers. MPU region granularity and the
+   * Cortex-M55 D-cache line are both handled at 32-byte boundaries. */
+  .noncacheable (NOLOAD) : ALIGN(32)
   {
-    . = ALIGN(8);
+    . = ALIGN(32);
     __snoncacheable = .;/* create symbol for start of section */
     KEEP(*(.noncacheable))
-    . = ALIGN(8);
+    KEEP(*(.noncacheable.*))
+    . = ALIGN(32);
     __enoncacheable = .;  /* create symbol for end of section */
   } > RAM
 
