@@ -108,6 +108,7 @@ UINT app_threadx_init(VOID *memory_ptr)
 static VOID gui_thread_entry(ULONG id)
 {
     TX_PARAMETER_NOT_USED(id);
+    fpga_spi_loopback_init();
 
     while (1)
     {

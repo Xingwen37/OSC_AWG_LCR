@@ -27,6 +27,8 @@
 #define SPI_STATUS_LEN          32U
 #define SPI_AXIL_RSP_LEN        12U
 #define SPI_RSP_MARKER          0x53U
+#define FPGA_SPI_DIAG_MODE      0U
+#define FPGA_SPI_DIAG_BYTES     4U
 
 #define CORE_ID_ADDR            0x00000000UL
 #define CORE_SCRATCH_ADDR       0x0000000CUL
@@ -123,6 +125,7 @@ volatile uint32_t g_fpga_spi_axil_response_retries[FPGA_SPI_CHANNEL_COUNT];
 
 volatile uint8_t g_fpga_spi_hw_last_tx[FPGA_SPI_CHANNEL_COUNT][FPGA_SPI_LAST_FRAME_BYTES];
 volatile uint8_t g_fpga_spi_hw_last_rx[FPGA_SPI_CHANNEL_COUNT][FPGA_SPI_LAST_FRAME_BYTES];
+volatile uint8_t g_fpga_spi_diag_expected[FPGA_SPI_CHANNEL_COUNT][FPGA_SPI_DIAG_BYTES];
 
 static uint8_t s_tx_frame[FPGA_SPI_MAX_FRAME_LEN];
 static uint8_t s_rx_frame[FPGA_SPI_MAX_FRAME_LEN];
@@ -780,9 +783,7 @@ static void configure_test_speed(void)
 
   for (uint32_t i = 0U; i < FPGA_SPI_CHANNEL_COUNT; ++i)
   {
-    handles[i]->Init.BaudRatePrescaler = (i < FPGA_SPI_CH_SPI4) ?
-                                          SPI_BAUDRATEPRESCALER_2 :
-                                          SPI_BAUDRATEPRESCALER_BYPASS;
+    handles[i]->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
     handles[i]->Init.CLKPhase = SPI_PHASE_1EDGE;
     handles[i]->Init.CLKPolarity = SPI_POLARITY_LOW;
     if (HAL_SPI_Init(handles[i]) != HAL_OK)
@@ -790,7 +791,7 @@ static void configure_test_speed(void)
       g_fpga_spi_hw_channel_hal_status[i] = HAL_ERROR;
     }
   }
-  g_fpga_spi_hw_baud_prescaler = 0x00010002UL;
+  g_fpga_spi_hw_baud_prescaler = 0x00200020UL;
 }
 
 void fpga_spi_loopback_init(void)
@@ -811,8 +812,95 @@ void fpga_spi_loopback_init(void)
   (void)fpga_spi_loopback_selftest();
 }
 
+static fpga_spi_loopback_result_t run_spi_diag_test(void)
+{
+  static const uint8_t signatures[FPGA_SPI_CHANNEL_COUNT] = {
+    0xD2U, 0xD3U, 0xD4U, 0xD5U
+  };
+  static const uint8_t xor_masks[FPGA_SPI_CHANNEL_COUNT] = {
+    0x22U, 0x33U, 0x44U, 0x55U
+  };
+  uint32_t pass_mask = 0U;
+  uint32_t fail_mask = 0U;
+  fpga_spi_channel_t channels[FPGA_SPI_CHANNEL_COUNT] = {
+    {FPGA_SPI_CH_SPI2, &hspi2, GPIOC, GPIO_PIN_1, FPGA_SPI2_MASK, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {FPGA_SPI_CH_SPI3, &hspi3, GPIOD, GPIO_PIN_7, FPGA_SPI3_MASK, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {FPGA_SPI_CH_SPI4, &hspi4, GPIOE, GPIO_PIN_11, FPGA_SPI4_MASK, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {FPGA_SPI_CH_SPI5, &hspi5, GPIOH, GPIO_PIN_6, FPGA_SPI5_MASK, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}
+  };
+
+  for (uint32_t i = 0U; i < FPGA_SPI_CHANNEL_COUNT; ++i)
+  {
+    uint8_t tx[FPGA_SPI_DIAG_BYTES] = {
+      (uint8_t)(0x10U + i), (uint8_t)(0x20U + i),
+      (uint8_t)(0x30U + i), (uint8_t)(0x40U + i)
+    };
+    uint8_t rx[FPGA_SPI_DIAG_BYTES] = {0U};
+    uint8_t expected[FPGA_SPI_DIAG_BYTES] = {
+      signatures[i],
+      (uint8_t)(tx[0] ^ xor_masks[i]),
+      (uint8_t)(tx[1] ^ xor_masks[i]),
+      (uint8_t)(tx[2] ^ xor_masks[i])
+    };
+    HAL_StatusTypeDef status;
+    uint32_t mismatch = 0xFFFFFFFFUL;
+
+    cs_low(&channels[i]);
+    status = HAL_SPI_TransmitReceive(channels[i].hspi, tx, rx,
+                                    FPGA_SPI_DIAG_BYTES, SPI_TIMEOUT_MS);
+    cs_high(&channels[i]);
+
+    g_fpga_spi_hw_channel_hal_status[i] = (uint32_t)status;
+    g_fpga_spi_hw_channel_item_pass_mask[i] = 0U;
+    g_fpga_spi_hw_channel_item_fail_mask[i] = 0U;
+    g_fpga_spi_hw_channel_first_mismatch_index[i] = 0xFFFFFFFFUL;
+    for (uint32_t byte = 0U; byte < FPGA_SPI_LAST_FRAME_BYTES; ++byte)
+    {
+      g_fpga_spi_hw_last_tx[i][byte] = (byte < FPGA_SPI_DIAG_BYTES) ? tx[byte] : 0U;
+      g_fpga_spi_hw_last_rx[i][byte] = (byte < FPGA_SPI_DIAG_BYTES) ? rx[byte] : 0U;
+    }
+    for (uint32_t byte = 0U; byte < FPGA_SPI_DIAG_BYTES; ++byte)
+    {
+      g_fpga_spi_diag_expected[i][byte] = expected[byte];
+      if ((mismatch == 0xFFFFFFFFUL) && (rx[byte] != expected[byte]))
+      {
+        mismatch = byte;
+      }
+    }
+
+    if ((status == HAL_OK) && (mismatch == 0xFFFFFFFFUL))
+    {
+      pass_mask |= channels[i].mask;
+      g_fpga_spi_hw_channel_item_pass_mask[i] = 1U;
+      g_fpga_spi_hw_channel_phase[i] = TEST_PHASE_PASS;
+    }
+    else
+    {
+      fail_mask |= channels[i].mask;
+      g_fpga_spi_hw_channel_item_fail_mask[i] = 1U;
+      g_fpga_spi_hw_channel_first_mismatch_index[i] = mismatch;
+      if (mismatch < FPGA_SPI_DIAG_BYTES)
+      {
+        g_fpga_spi_hw_channel_expected[i] = expected[mismatch];
+        g_fpga_spi_hw_channel_actual[i] = rx[mismatch];
+      }
+      g_fpga_spi_hw_channel_phase[i] = TEST_PHASE_FAIL;
+    }
+  }
+
+  g_fpga_spi_hw_pass_mask = pass_mask;
+  g_fpga_spi_hw_fail_mask = fail_mask;
+  g_fpga_spi_hw_sample_count++;
+  g_fpga_spi_hw_result = ((pass_mask == FPGA_SPI_ALL_CHANNEL_MASK) && (fail_mask == 0U)) ?
+                          FPGA_SPI_TEST_PASS : FPGA_SPI_TEST_FAIL;
+  return (fpga_spi_loopback_result_t)g_fpga_spi_hw_result;
+}
+
 fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void)
 {
+#if FPGA_SPI_DIAG_MODE
+  return run_spi_diag_test();
+#else
   uint32_t pass_mask = 0U;
   uint32_t fail_mask = 0U;
   fpga_spi_channel_t channels[FPGA_SPI_CHANNEL_COUNT] = {
@@ -841,4 +929,5 @@ fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void)
                           FPGA_SPI_TEST_PASS : FPGA_SPI_TEST_FAIL;
 
   return (fpga_spi_loopback_result_t)g_fpga_spi_hw_result;
+#endif
 }
