@@ -73,6 +73,9 @@
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
+#ifndef FPGA_SPI_GPDMA_STARTUP_TEST
+#define FPGA_SPI_GPDMA_STARTUP_TEST 0
+#endif
 
 /* USER CODE END PM */
 extern DMA_HandleTypeDef handle_GPDMA1_Channel0 ;
@@ -188,7 +191,7 @@ int main(void)
    * FSBL does not configure the application's MPU regions. */
   sys_mpu_config();
 
-#ifdef FPGA_SPI_GPDMA_STARTUP_TEST
+#if FPGA_SPI_GPDMA_STARTUP_TEST
   fpga_spi_gpdma_startup_test();
 #endif
 

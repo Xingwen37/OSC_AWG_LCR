@@ -288,6 +288,8 @@ files are also regenerated (header says "Do not modify"); the top-level `CMakeLi
   (PARTIAL + DMA2D + internal-RAM partial buffer + Helium MVE via Arm-2D), what was tried
   and rejected (EXTRAM Cacheable, deferred peripheral init), and the checklist before
   changing anything in this area.
+- `docs/SPI_FPGA_GPDMA.md` — SPI2–SPI5 to FPGA over GPDMA1, DMA channel mapping,
+  `.noncacheable` buffer requirements, startup-test macro, and the verified FPGA test flow.
 - `docs/superpowers/specs/2026-05-31-startup-time-optimization-design.md` +
   `docs/superpowers/plans/2026-05-31-startup-time-optimization.md` — full record of the
   startup-time optimization work including the failed Task 6 (HyperRAM Cacheable) for

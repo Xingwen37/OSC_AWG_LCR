@@ -68,7 +68,7 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # This define flips those headers to the bare-include branch.
     LV_LVGL_H_INCLUDE_SIMPLE
     TX_INCLUDE_USER_DEFINE_FILE
-    $<$<CONFIG:Debug>:FPGA_SPI_GPDMA_STARTUP_TEST>
+    FPGA_SPI_GPDMA_STARTUP_TEST=0
 )
 
 # Enable CMake support for ASM and C languages
