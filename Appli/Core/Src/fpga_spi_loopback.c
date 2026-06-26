@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file    fpga_spi_loopback.c
-  * @brief   AD9288 channel-A capture validation over FPGA SPI2 AXI-Lite.
+  * @brief   AD9288 channel-A/B capture validation over FPGA SPI2/SPI3 AXI-Lite.
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -33,7 +33,8 @@
 #define AD9288_SEQ_ADDR         (AD9288_BASE_ADDR + 0x000CUL)
 #define AD9288_COUNT_ADDR       (AD9288_BASE_ADDR + 0x0010UL)
 #define AD9288_DATA_ADDR        (AD9288_BASE_ADDR + 0x1000UL)
-#define AD9288_ID_VALUE         0x41393238UL
+#define AD9288_ID_A_VALUE       0x41393241UL
+#define AD9288_ID_B_VALUE       0x41393242UL
 #define AD9288_SAMPLE_COUNT     4096UL
 #define AD9288_WORD_COUNT       (AD9288_SAMPLE_COUNT / 4UL)
 #define AD9288_RANGE_MIN        24
@@ -51,7 +52,32 @@ typedef struct
   uint8_t pending_cmd;
   uint32_t pending_address;
   uint32_t response_retries;
+  volatile uint32_t *last_hal_status;
 } fpga_spi_channel_t;
+
+typedef struct
+{
+  fpga_spi_channel_t spi;
+  uint32_t id_value;
+  uint32_t pass_mask;
+  volatile uint8_t *samples;
+  volatile uint32_t *capture_count;
+  volatile uint32_t *capture_seq;
+  volatile int32_t *min_value;
+  volatile int32_t *max_value;
+  volatile int32_t *mean_value;
+  volatile uint32_t *range_value;
+  volatile uint32_t *zero_crossings;
+  volatile uint32_t *pass_count;
+  volatile uint32_t *fail_count;
+  volatile uint32_t *last_result;
+  volatile uint32_t *last_error;
+  volatile uint32_t *last_status;
+  volatile uint32_t *last_id;
+  volatile uint32_t *last_word_index;
+  volatile uint32_t *flat_run_max;
+  volatile uint32_t *saturation_count;
+} ad9288_capture_channel_t;
 
 enum
 {
@@ -96,6 +122,25 @@ volatile uint32_t g_ad9288_last_hal_status;
 volatile uint32_t g_ad9288_last_word_index;
 volatile uint32_t g_ad9288_flat_run_max;
 volatile uint32_t g_ad9288_saturation_count;
+
+volatile uint8_t g_ad9288_b_capture_samples[AD9288_SAMPLE_COUNT] GPDMA_BUFFER;
+volatile uint32_t g_ad9288_b_capture_count;
+volatile uint32_t g_ad9288_b_capture_seq;
+volatile int32_t g_ad9288_b_min;
+volatile int32_t g_ad9288_b_max;
+volatile int32_t g_ad9288_b_mean;
+volatile uint32_t g_ad9288_b_range;
+volatile uint32_t g_ad9288_b_zero_crossings;
+volatile uint32_t g_ad9288_b_pass_count;
+volatile uint32_t g_ad9288_b_fail_count;
+volatile uint32_t g_ad9288_b_last_result;
+volatile uint32_t g_ad9288_b_last_error;
+volatile uint32_t g_ad9288_b_last_status;
+volatile uint32_t g_ad9288_b_last_id;
+volatile uint32_t g_ad9288_b_last_hal_status;
+volatile uint32_t g_ad9288_b_last_word_index;
+volatile uint32_t g_ad9288_b_flat_run_max;
+volatile uint32_t g_ad9288_b_saturation_count;
 
 volatile uint32_t g_fpga_spi_hw_sample_count;
 volatile uint32_t g_fpga_spi_hw_result;
@@ -231,7 +276,10 @@ static HAL_StatusTypeDef transfer_frame(fpga_spi_channel_t *ch,
   cs_low(ch);
   status = spi_transfer(ch->hspi, s_tx_frame, s_rx_frame, frame_len);
   cs_high(ch);
-  g_ad9288_last_hal_status = (uint32_t)status;
+  if (ch->last_hal_status != NULL)
+  {
+    *ch->last_hal_status = (uint32_t)status;
+  }
   if (status != HAL_OK)
   {
     return status;
@@ -324,18 +372,19 @@ static HAL_StatusTypeDef axil_write(fpga_spi_channel_t *ch,
   return (state > 0) ? HAL_OK : HAL_ERROR;
 }
 
-static fpga_spi_loopback_result_t fail_test(uint32_t error)
+static fpga_spi_loopback_result_t fail_channel(ad9288_capture_channel_t *channel,
+                                               uint32_t error)
 {
-  g_ad9288_last_error = error;
-  g_ad9288_last_result = AD9288_RESULT_FAIL;
-  g_ad9288_fail_count++;
-  g_fpga_spi_hw_fail_mask = 1U;
-  g_fpga_spi_hw_pass_mask = 0U;
+  *channel->last_error = error;
+  *channel->last_result = AD9288_RESULT_FAIL;
+  (*channel->fail_count)++;
+  g_fpga_spi_hw_fail_mask |= channel->pass_mask;
+  g_fpga_spi_hw_pass_mask &= ~channel->pass_mask;
   g_fpga_spi_hw_result = FPGA_SPI_TEST_FAIL;
   return FPGA_SPI_TEST_FAIL;
 }
 
-static fpga_spi_loopback_result_t validate_samples(void)
+static fpga_spi_loopback_result_t validate_channel_samples(ad9288_capture_channel_t *channel)
 {
   int32_t min_v = 127;
   int32_t max_v = -128;
@@ -344,11 +393,11 @@ static fpga_spi_loopback_result_t validate_samples(void)
   uint32_t flat_run = 1U;
   uint32_t flat_run_max = 1U;
   uint32_t saturation = 0U;
-  int8_t prev = (int8_t)g_ad9288_capture_samples[0];
+  int8_t prev = (int8_t)channel->samples[0];
 
   for (uint32_t i = 0U; i < AD9288_SAMPLE_COUNT; ++i)
   {
-    int8_t v = (int8_t)g_ad9288_capture_samples[i];
+    int8_t v = (int8_t)channel->samples[i];
     if (v < min_v) min_v = v;
     if (v > max_v) max_v = v;
     sum += v;
@@ -376,65 +425,204 @@ static fpga_spi_loopback_result_t validate_samples(void)
   }
   if (flat_run > flat_run_max) flat_run_max = flat_run;
 
-  g_ad9288_min = min_v;
-  g_ad9288_max = max_v;
-  g_ad9288_mean = (int32_t)(sum / (int64_t)AD9288_SAMPLE_COUNT);
-  g_ad9288_range = (uint32_t)(max_v - min_v);
-  g_ad9288_zero_crossings = zero_cross;
-  g_ad9288_flat_run_max = flat_run_max;
-  g_ad9288_saturation_count = saturation;
+  *channel->min_value = min_v;
+  *channel->max_value = max_v;
+  *channel->mean_value = (int32_t)(sum / (int64_t)AD9288_SAMPLE_COUNT);
+  *channel->range_value = (uint32_t)(max_v - min_v);
+  *channel->zero_crossings = zero_cross;
+  *channel->flat_run_max = flat_run_max;
+  *channel->saturation_count = saturation;
 
-  if (g_ad9288_range < AD9288_RANGE_MIN)
+  if (*channel->range_value < AD9288_RANGE_MIN)
   {
-    return fail_test(AD9288_ERR_RANGE);
+    return fail_channel(channel, AD9288_ERR_RANGE);
   }
   if (flat_run_max > (AD9288_SAMPLE_COUNT / 4UL))
   {
-    return fail_test(AD9288_ERR_FLAT);
+    return fail_channel(channel, AD9288_ERR_FLAT);
   }
   if (zero_cross < AD9288_ZERO_CROSS_MIN)
   {
-    return fail_test(AD9288_ERR_ZERO_CROSS);
+    return fail_channel(channel, AD9288_ERR_ZERO_CROSS);
   }
   if (saturation > AD9288_SAT_MAX)
   {
-    return fail_test(AD9288_ERR_SATURATION);
+    return fail_channel(channel, AD9288_ERR_SATURATION);
   }
 
-  g_ad9288_last_error = AD9288_ERR_NONE;
-  g_ad9288_last_result = AD9288_RESULT_PASS;
-  g_ad9288_pass_count++;
-  g_fpga_spi_hw_pass_mask = 1U;
-  g_fpga_spi_hw_fail_mask = 0U;
-  g_fpga_spi_hw_result = FPGA_SPI_TEST_PASS;
+  *channel->last_error = AD9288_ERR_NONE;
+  *channel->last_result = AD9288_RESULT_PASS;
+  (*channel->pass_count)++;
+  g_fpga_spi_hw_pass_mask |= channel->pass_mask;
+  g_fpga_spi_hw_fail_mask &= ~channel->pass_mask;
   return FPGA_SPI_TEST_PASS;
 }
 
-static void configure_spi2_for_capture(void)
+static void configure_spi_for_capture(SPI_HandleTypeDef *hspi, volatile uint32_t *last_hal_status)
 {
-  hspi2.Init.CLKPolarity = SPI_POLARITY_LOW;
-  hspi2.Init.CLKPhase = SPI_PHASE_1EDGE;
-  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
-  if (HAL_SPI_Init(&hspi2) == HAL_OK)
+  hspi->Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi->Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
+  if (HAL_SPI_Init(hspi) == HAL_OK)
   {
     g_fpga_spi_hw_baud_prescaler = 32U;
   }
   else
   {
-    g_ad9288_last_hal_status = HAL_ERROR;
+    *last_hal_status = HAL_ERROR;
   }
+}
+
+static ad9288_capture_channel_t make_channel_a(void)
+{
+  ad9288_capture_channel_t channel = {
+    .spi = {&hspi2, GPIOC, GPIO_PIN_1, 0U, 0U, 0U, 0U, 0U, &g_ad9288_last_hal_status},
+    .id_value = AD9288_ID_A_VALUE,
+    .pass_mask = FPGA_SPI2_MASK,
+    .samples = g_ad9288_capture_samples,
+    .capture_count = &g_ad9288_capture_count,
+    .capture_seq = &g_ad9288_capture_seq,
+    .min_value = &g_ad9288_min,
+    .max_value = &g_ad9288_max,
+    .mean_value = &g_ad9288_mean,
+    .range_value = &g_ad9288_range,
+    .zero_crossings = &g_ad9288_zero_crossings,
+    .pass_count = &g_ad9288_pass_count,
+    .fail_count = &g_ad9288_fail_count,
+    .last_result = &g_ad9288_last_result,
+    .last_error = &g_ad9288_last_error,
+    .last_status = &g_ad9288_last_status,
+    .last_id = &g_ad9288_last_id,
+    .last_word_index = &g_ad9288_last_word_index,
+    .flat_run_max = &g_ad9288_flat_run_max,
+    .saturation_count = &g_ad9288_saturation_count
+  };
+  return channel;
+}
+
+static ad9288_capture_channel_t make_channel_b(void)
+{
+  ad9288_capture_channel_t channel = {
+    .spi = {&hspi3, GPIOD, GPIO_PIN_7, 0U, 0U, 0U, 0U, 0U, &g_ad9288_b_last_hal_status},
+    .id_value = AD9288_ID_B_VALUE,
+    .pass_mask = FPGA_SPI3_MASK,
+    .samples = g_ad9288_b_capture_samples,
+    .capture_count = &g_ad9288_b_capture_count,
+    .capture_seq = &g_ad9288_b_capture_seq,
+    .min_value = &g_ad9288_b_min,
+    .max_value = &g_ad9288_b_max,
+    .mean_value = &g_ad9288_b_mean,
+    .range_value = &g_ad9288_b_range,
+    .zero_crossings = &g_ad9288_b_zero_crossings,
+    .pass_count = &g_ad9288_b_pass_count,
+    .fail_count = &g_ad9288_b_fail_count,
+    .last_result = &g_ad9288_b_last_result,
+    .last_error = &g_ad9288_b_last_error,
+    .last_status = &g_ad9288_b_last_status,
+    .last_id = &g_ad9288_b_last_id,
+    .last_word_index = &g_ad9288_b_last_word_index,
+    .flat_run_max = &g_ad9288_b_flat_run_max,
+    .saturation_count = &g_ad9288_b_saturation_count
+  };
+  return channel;
+}
+
+static void reset_channel_stats(ad9288_capture_channel_t *channel)
+{
+  cs_high(&channel->spi);
+  *channel->capture_count = 0U;
+  *channel->capture_seq = 0U;
+  *channel->pass_count = 0U;
+  *channel->fail_count = 0U;
+  *channel->last_result = AD9288_RESULT_IDLE;
+  *channel->last_error = AD9288_ERR_NONE;
+  *channel->last_status = 0U;
+  *channel->last_id = 0U;
+  *channel->last_word_index = 0U;
+  *channel->flat_run_max = 0U;
+  *channel->saturation_count = 0U;
+}
+
+static fpga_spi_loopback_result_t capture_channel(ad9288_capture_channel_t *channel)
+{
+  uint32_t data = 0U;
+  uint32_t status = 0U;
+  uint32_t start_tick;
+
+  if (axil_read(&channel->spi, AD9288_ID_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_id = data;
+  if (data != channel->id_value)
+  {
+    return fail_channel(channel, AD9288_ERR_ID);
+  }
+
+  if (axil_write(&channel->spi, AD9288_CTRL_ADDR, 0x00000001UL, 0x1U) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_START);
+  }
+
+  start_tick = HAL_GetTick();
+  do
+  {
+    if (axil_read(&channel->spi, AD9288_STATUS_ADDR, &status) != HAL_OK)
+    {
+      return fail_channel(channel, AD9288_ERR_SPI);
+    }
+    *channel->last_status = status;
+    if ((status & (1UL << 2)) != 0U)
+    {
+      break;
+    }
+  } while ((HAL_GetTick() - start_tick) < 50U);
+
+  if ((status & (1UL << 2)) == 0U)
+  {
+    return fail_channel(channel, AD9288_ERR_TIMEOUT);
+  }
+
+  if (axil_read(&channel->spi, AD9288_SEQ_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->capture_seq = data;
+  if (axil_read(&channel->spi, AD9288_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->capture_count = data;
+  if (*channel->capture_count != AD9288_SAMPLE_COUNT)
+  {
+    return fail_channel(channel, AD9288_ERR_COUNT);
+  }
+
+  for (uint32_t word = 0U; word < AD9288_WORD_COUNT; ++word)
+  {
+    if (axil_read(&channel->spi, AD9288_DATA_ADDR + (word * 4UL), &data) != HAL_OK)
+    {
+      *channel->last_word_index = word;
+      return fail_channel(channel, AD9288_ERR_READBACK);
+    }
+    channel->samples[word * 4UL + 0UL] = (uint8_t)data;
+    channel->samples[word * 4UL + 1UL] = (uint8_t)(data >> 8);
+    channel->samples[word * 4UL + 2UL] = (uint8_t)(data >> 16);
+    channel->samples[word * 4UL + 3UL] = (uint8_t)(data >> 24);
+    *channel->last_word_index = word;
+  }
+
+  return validate_channel_samples(channel);
 }
 
 void fpga_spi_loopback_init(void)
 {
-  configure_spi2_for_capture();
-  cs_high(&(fpga_spi_channel_t){&hspi2, GPIOC, GPIO_PIN_1, 0U, 0U, 0U, 0U, 0U});
-  g_ad9288_capture_count = 0U;
-  g_ad9288_capture_seq = 0U;
-  g_ad9288_pass_count = 0U;
-  g_ad9288_fail_count = 0U;
-  g_ad9288_last_result = AD9288_RESULT_IDLE;
-  g_ad9288_last_error = AD9288_ERR_NONE;
+  ad9288_capture_channel_t channel_a = make_channel_a();
+  ad9288_capture_channel_t channel_b = make_channel_b();
+  configure_spi_for_capture(&hspi2, &g_ad9288_last_hal_status);
+  configure_spi_for_capture(&hspi3, &g_ad9288_b_last_hal_status);
+  reset_channel_stats(&channel_a);
+  reset_channel_stats(&channel_b);
   g_fpga_spi_hw_sample_count = 0U;
   g_fpga_spi_hw_result = FPGA_SPI_TEST_IDLE;
   g_fpga_spi_hw_pass_mask = 0U;
@@ -444,11 +632,11 @@ void fpga_spi_loopback_init(void)
 fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void)
 {
   static uint32_t last_tick;
-  fpga_spi_channel_t ch = {&hspi2, GPIOC, GPIO_PIN_1, 0U, 0U, 0U, 0U, 0U};
+  ad9288_capture_channel_t channel_a = make_channel_a();
+  ad9288_capture_channel_t channel_b = make_channel_b();
   uint32_t now = HAL_GetTick();
-  uint32_t data = 0U;
-  uint32_t status = 0U;
-  uint32_t start_tick;
+  fpga_spi_loopback_result_t result_a;
+  fpga_spi_loopback_result_t result_b;
 
   if ((now - last_tick) < 500U)
   {
@@ -456,71 +644,15 @@ fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void)
   }
   last_tick = now;
   g_fpga_spi_hw_sample_count++;
+  g_fpga_spi_hw_pass_mask = 0U;
+  g_fpga_spi_hw_fail_mask = 0U;
 
-  if (axil_read(&ch, AD9288_ID_ADDR, &data) != HAL_OK)
-  {
-    return fail_test(AD9288_ERR_SPI);
-  }
-  g_ad9288_last_id = data;
-  if (data != AD9288_ID_VALUE)
-  {
-    return fail_test(AD9288_ERR_ID);
-  }
-
-  if (axil_write(&ch, AD9288_CTRL_ADDR, 0x00000001UL, 0x1U) != HAL_OK)
-  {
-    return fail_test(AD9288_ERR_START);
-  }
-
-  start_tick = HAL_GetTick();
-  do
-  {
-    if (axil_read(&ch, AD9288_STATUS_ADDR, &status) != HAL_OK)
-    {
-      return fail_test(AD9288_ERR_SPI);
-    }
-    g_ad9288_last_status = status;
-    if ((status & (1UL << 2)) != 0U)
-    {
-      break;
-    }
-  } while ((HAL_GetTick() - start_tick) < 50U);
-
-  if ((status & (1UL << 2)) == 0U)
-  {
-    return fail_test(AD9288_ERR_TIMEOUT);
-  }
-
-  if (axil_read(&ch, AD9288_SEQ_ADDR, &data) != HAL_OK)
-  {
-    return fail_test(AD9288_ERR_SPI);
-  }
-  g_ad9288_capture_seq = data;
-  if (axil_read(&ch, AD9288_COUNT_ADDR, &data) != HAL_OK)
-  {
-    return fail_test(AD9288_ERR_SPI);
-  }
-  g_ad9288_capture_count = data;
-  if (g_ad9288_capture_count != AD9288_SAMPLE_COUNT)
-  {
-    return fail_test(AD9288_ERR_COUNT);
-  }
-
-  for (uint32_t word = 0U; word < AD9288_WORD_COUNT; ++word)
-  {
-    if (axil_read(&ch, AD9288_DATA_ADDR + (word * 4UL), &data) != HAL_OK)
-    {
-      g_ad9288_last_word_index = word;
-      return fail_test(AD9288_ERR_READBACK);
-    }
-    g_ad9288_capture_samples[word * 4UL + 0UL] = (uint8_t)data;
-    g_ad9288_capture_samples[word * 4UL + 1UL] = (uint8_t)(data >> 8);
-    g_ad9288_capture_samples[word * 4UL + 2UL] = (uint8_t)(data >> 16);
-    g_ad9288_capture_samples[word * 4UL + 3UL] = (uint8_t)(data >> 24);
-    g_ad9288_last_word_index = word;
-  }
-
-  return validate_samples();
+  result_a = capture_channel(&channel_a);
+  result_b = capture_channel(&channel_b);
+  g_fpga_spi_hw_result = ((result_a == FPGA_SPI_TEST_PASS) &&
+                          (result_b == FPGA_SPI_TEST_PASS)) ?
+                         FPGA_SPI_TEST_PASS : FPGA_SPI_TEST_FAIL;
+  return (fpga_spi_loopback_result_t)g_fpga_spi_hw_result;
 }
 
 void fpga_spi_gpdma_startup_test(void)
