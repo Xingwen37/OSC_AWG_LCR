@@ -28,19 +28,50 @@
 
 #define AD9288_BASE_ADDR        0x02000000UL
 #define AD9288_ID_ADDR          (AD9288_BASE_ADDR + 0x0000UL)
-#define AD9288_CTRL_ADDR        (AD9288_BASE_ADDR + 0x0004UL)
-#define AD9288_STATUS_ADDR      (AD9288_BASE_ADDR + 0x0008UL)
-#define AD9288_SEQ_ADDR         (AD9288_BASE_ADDR + 0x000CUL)
-#define AD9288_COUNT_ADDR       (AD9288_BASE_ADDR + 0x0010UL)
+#define AD9288_VERSION_ADDR     (AD9288_BASE_ADDR + 0x0004UL)
+#define AD9288_CAPABILITY_ADDR  (AD9288_BASE_ADDR + 0x0008UL)
+#define AD9288_SCRATCH_ADDR     (AD9288_BASE_ADDR + 0x000CUL)
+#define AD9288_CONTROL_ADDR     (AD9288_BASE_ADDR + 0x0010UL)
+#define AD9288_FRONTEND_ADDR    (AD9288_BASE_ADDR + 0x0014UL)
+#define AD9288_STATUS_ADDR      (AD9288_BASE_ADDR + 0x0018UL)
+#define AD9288_SAMPLE_COUNT_ADDR (AD9288_BASE_ADDR + 0x001CUL)
+#define AD9288_DROP_COUNT_ADDR  (AD9288_BASE_ADDR + 0x0020UL)
+#define AD9288_OVERFLOW_COUNT_ADDR (AD9288_BASE_ADDR + 0x0024UL)
+#define AD9288_ADC_A_LAST_ADDR  (AD9288_BASE_ADDR + 0x0028UL)
+#define AD9288_ADC_B_LAST_ADDR  (AD9288_BASE_ADDR + 0x002CUL)
+#define AD9288_ADC_A_MINMAX_ADDR (AD9288_BASE_ADDR + 0x0030UL)
+#define AD9288_ADC_B_MINMAX_ADDR (AD9288_BASE_ADDR + 0x0034UL)
+#define AD9288_CAPTURE_CONTROL_ADDR (AD9288_BASE_ADDR + 0x0040UL)
+#define AD9288_CAPTURE_STATUS_ADDR (AD9288_BASE_ADDR + 0x0044UL)
+#define AD9288_CAPTURE_LENGTH_ADDR (AD9288_BASE_ADDR + 0x0048UL)
+#define AD9288_CAPTURE_COUNT_ADDR (AD9288_BASE_ADDR + 0x004CUL)
+#define AD9288_CAPTURE_SEQUENCE_ADDR (AD9288_BASE_ADDR + 0x0050UL)
+#define AD9288_CAPTURE_FORMAT_ADDR (AD9288_BASE_ADDR + 0x0054UL)
+#define AD9288_IRQ_PENDING_ADDR (AD9288_BASE_ADDR + 0x0060UL)
+#define AD9288_IRQ_ENABLE_ADDR  (AD9288_BASE_ADDR + 0x0064UL)
+#define AD9288_IRQ_VECTOR_ADDR  (AD9288_BASE_ADDR + 0x0068UL)
+#define AD9288_ERROR_CODE_ADDR  (AD9288_BASE_ADDR + 0x006CUL)
+#define AD9288_ERROR_INFO_ADDR  (AD9288_BASE_ADDR + 0x0070UL)
 #define AD9288_DATA_ADDR        (AD9288_BASE_ADDR + 0x1000UL)
-#define AD9288_ID_A_VALUE       0x41393241UL
-#define AD9288_ID_B_VALUE       0x41393242UL
+#define AD9288_ID_VALUE         0x41393238UL
+#define AD9288_VERSION_VALUE    0x00010000UL
+#define AD9288_CAPABILITY_MASK  0x0000007FUL
+#define AD9288_CAPTURE_FORMAT_VALUE 0x01020008UL
 #define AD9288_SAMPLE_COUNT     4096UL
 #define AD9288_WORD_COUNT       (AD9288_SAMPLE_COUNT / 4UL)
 #define AD9288_RANGE_MIN        24
 #define AD9288_ZERO_CROSS_MIN   2UL
 #define AD9288_SAT_MAX          (AD9288_SAMPLE_COUNT / 5UL)
 #define AD9288_RESPONSE_RETRIES 100U
+#define AD9288_CONTROL_ENABLE   (1UL << 0)
+#define AD9288_CONTROL_CLEAR_OVF (1UL << 2)
+#define AD9288_CONTROL_CLEAR_STATS (1UL << 3)
+#define AD9288_CONTROL_FREEZE_STATS (1UL << 4)
+#define AD9288_CAPTURE_START    (1UL << 0)
+#define AD9288_CAPTURE_CLEAR_DONE (1UL << 2)
+#define AD9288_CAPTURE_DONE_BIT (1UL << 2)
+#define AD9288_IRQ_CAPTURE_DONE (1UL << 0)
+#define AD9288_IRQ_TEST_MASK    0x00000007UL
 
 typedef struct
 {
@@ -73,10 +104,27 @@ typedef struct
   volatile uint32_t *last_result;
   volatile uint32_t *last_error;
   volatile uint32_t *last_status;
+  volatile uint32_t *last_capture_status;
   volatile uint32_t *last_id;
+  volatile uint32_t *last_version;
+  volatile uint32_t *last_capability;
+  volatile uint32_t *last_frontend;
+  volatile uint32_t *last_sample_count;
+  volatile uint32_t *last_drop_count;
+  volatile uint32_t *last_overflow_count;
+  volatile uint32_t *last_hw_last;
+  volatile uint32_t *last_hw_minmax;
+  volatile uint32_t *last_capture_format;
+  volatile uint32_t *last_irq_pending;
+  volatile uint32_t *last_irq_vector;
+  volatile uint32_t *last_error_code;
+  volatile uint32_t *last_error_info;
   volatile uint32_t *last_word_index;
   volatile uint32_t *flat_run_max;
   volatile uint32_t *saturation_count;
+  uint32_t last_sample_addr;
+  uint32_t minmax_addr;
+  uint8_t frontend_owner;
 } ad9288_capture_channel_t;
 
 enum
@@ -98,7 +146,15 @@ enum
   AD9288_ERR_RANGE = 7,
   AD9288_ERR_FLAT = 8,
   AD9288_ERR_ZERO_CROSS = 9,
-  AD9288_ERR_SATURATION = 10
+  AD9288_ERR_SATURATION = 10,
+  AD9288_ERR_VERSION = 11,
+  AD9288_ERR_CAPABILITY = 12,
+  AD9288_ERR_SCRATCH = 13,
+  AD9288_ERR_FRONTEND = 14,
+  AD9288_ERR_STATS = 15,
+  AD9288_ERR_CAPTURE_STATUS = 16,
+  AD9288_ERR_CAPTURE_FORMAT = 17,
+  AD9288_ERR_IRQ = 18
 };
 
 static uint8_t s_tx_frame[FPGA_SPI_MAX_FRAME_LEN] GPDMA_BUFFER;
@@ -117,7 +173,21 @@ volatile uint32_t g_ad9288_fail_count;
 volatile uint32_t g_ad9288_last_result;
 volatile uint32_t g_ad9288_last_error;
 volatile uint32_t g_ad9288_last_status;
+volatile uint32_t g_ad9288_last_capture_status;
 volatile uint32_t g_ad9288_last_id;
+volatile uint32_t g_ad9288_last_version;
+volatile uint32_t g_ad9288_last_capability;
+volatile uint32_t g_ad9288_last_frontend;
+volatile uint32_t g_ad9288_last_sample_count;
+volatile uint32_t g_ad9288_last_drop_count;
+volatile uint32_t g_ad9288_last_overflow_count;
+volatile uint32_t g_ad9288_last_hw_last;
+volatile uint32_t g_ad9288_last_hw_minmax;
+volatile uint32_t g_ad9288_last_capture_format;
+volatile uint32_t g_ad9288_last_irq_pending;
+volatile uint32_t g_ad9288_last_irq_vector;
+volatile uint32_t g_ad9288_last_error_code;
+volatile uint32_t g_ad9288_last_error_info;
 volatile uint32_t g_ad9288_last_hal_status;
 volatile uint32_t g_ad9288_last_word_index;
 volatile uint32_t g_ad9288_flat_run_max;
@@ -136,7 +206,21 @@ volatile uint32_t g_ad9288_b_fail_count;
 volatile uint32_t g_ad9288_b_last_result;
 volatile uint32_t g_ad9288_b_last_error;
 volatile uint32_t g_ad9288_b_last_status;
+volatile uint32_t g_ad9288_b_last_capture_status;
 volatile uint32_t g_ad9288_b_last_id;
+volatile uint32_t g_ad9288_b_last_version;
+volatile uint32_t g_ad9288_b_last_capability;
+volatile uint32_t g_ad9288_b_last_frontend;
+volatile uint32_t g_ad9288_b_last_sample_count;
+volatile uint32_t g_ad9288_b_last_drop_count;
+volatile uint32_t g_ad9288_b_last_overflow_count;
+volatile uint32_t g_ad9288_b_last_hw_last;
+volatile uint32_t g_ad9288_b_last_hw_minmax;
+volatile uint32_t g_ad9288_b_last_capture_format;
+volatile uint32_t g_ad9288_b_last_irq_pending;
+volatile uint32_t g_ad9288_b_last_irq_vector;
+volatile uint32_t g_ad9288_b_last_error_code;
+volatile uint32_t g_ad9288_b_last_error_info;
 volatile uint32_t g_ad9288_b_last_hal_status;
 volatile uint32_t g_ad9288_b_last_word_index;
 volatile uint32_t g_ad9288_b_flat_run_max;
@@ -477,7 +561,7 @@ static ad9288_capture_channel_t make_channel_a(void)
 {
   ad9288_capture_channel_t channel = {
     .spi = {&hspi2, GPIOC, GPIO_PIN_1, 0U, 0U, 0U, 0U, 0U, &g_ad9288_last_hal_status},
-    .id_value = AD9288_ID_A_VALUE,
+    .id_value = AD9288_ID_VALUE,
     .pass_mask = FPGA_SPI2_MASK,
     .samples = g_ad9288_capture_samples,
     .capture_count = &g_ad9288_capture_count,
@@ -492,10 +576,27 @@ static ad9288_capture_channel_t make_channel_a(void)
     .last_result = &g_ad9288_last_result,
     .last_error = &g_ad9288_last_error,
     .last_status = &g_ad9288_last_status,
+    .last_capture_status = &g_ad9288_last_capture_status,
     .last_id = &g_ad9288_last_id,
+    .last_version = &g_ad9288_last_version,
+    .last_capability = &g_ad9288_last_capability,
+    .last_frontend = &g_ad9288_last_frontend,
+    .last_sample_count = &g_ad9288_last_sample_count,
+    .last_drop_count = &g_ad9288_last_drop_count,
+    .last_overflow_count = &g_ad9288_last_overflow_count,
+    .last_hw_last = &g_ad9288_last_hw_last,
+    .last_hw_minmax = &g_ad9288_last_hw_minmax,
+    .last_capture_format = &g_ad9288_last_capture_format,
+    .last_irq_pending = &g_ad9288_last_irq_pending,
+    .last_irq_vector = &g_ad9288_last_irq_vector,
+    .last_error_code = &g_ad9288_last_error_code,
+    .last_error_info = &g_ad9288_last_error_info,
     .last_word_index = &g_ad9288_last_word_index,
     .flat_run_max = &g_ad9288_flat_run_max,
-    .saturation_count = &g_ad9288_saturation_count
+    .saturation_count = &g_ad9288_saturation_count,
+    .last_sample_addr = AD9288_ADC_A_LAST_ADDR,
+    .minmax_addr = AD9288_ADC_A_MINMAX_ADDR,
+    .frontend_owner = 1U
   };
   return channel;
 }
@@ -504,7 +605,7 @@ static ad9288_capture_channel_t make_channel_b(void)
 {
   ad9288_capture_channel_t channel = {
     .spi = {&hspi3, GPIOD, GPIO_PIN_7, 0U, 0U, 0U, 0U, 0U, &g_ad9288_b_last_hal_status},
-    .id_value = AD9288_ID_B_VALUE,
+    .id_value = AD9288_ID_VALUE,
     .pass_mask = FPGA_SPI3_MASK,
     .samples = g_ad9288_b_capture_samples,
     .capture_count = &g_ad9288_b_capture_count,
@@ -519,10 +620,27 @@ static ad9288_capture_channel_t make_channel_b(void)
     .last_result = &g_ad9288_b_last_result,
     .last_error = &g_ad9288_b_last_error,
     .last_status = &g_ad9288_b_last_status,
+    .last_capture_status = &g_ad9288_b_last_capture_status,
     .last_id = &g_ad9288_b_last_id,
+    .last_version = &g_ad9288_b_last_version,
+    .last_capability = &g_ad9288_b_last_capability,
+    .last_frontend = &g_ad9288_b_last_frontend,
+    .last_sample_count = &g_ad9288_b_last_sample_count,
+    .last_drop_count = &g_ad9288_b_last_drop_count,
+    .last_overflow_count = &g_ad9288_b_last_overflow_count,
+    .last_hw_last = &g_ad9288_b_last_hw_last,
+    .last_hw_minmax = &g_ad9288_b_last_hw_minmax,
+    .last_capture_format = &g_ad9288_b_last_capture_format,
+    .last_irq_pending = &g_ad9288_b_last_irq_pending,
+    .last_irq_vector = &g_ad9288_b_last_irq_vector,
+    .last_error_code = &g_ad9288_b_last_error_code,
+    .last_error_info = &g_ad9288_b_last_error_info,
     .last_word_index = &g_ad9288_b_last_word_index,
     .flat_run_max = &g_ad9288_b_flat_run_max,
-    .saturation_count = &g_ad9288_b_saturation_count
+    .saturation_count = &g_ad9288_b_saturation_count,
+    .last_sample_addr = AD9288_ADC_B_LAST_ADDR,
+    .minmax_addr = AD9288_ADC_B_MINMAX_ADDR,
+    .frontend_owner = 0U
   };
   return channel;
 }
@@ -537,17 +655,29 @@ static void reset_channel_stats(ad9288_capture_channel_t *channel)
   *channel->last_result = AD9288_RESULT_IDLE;
   *channel->last_error = AD9288_ERR_NONE;
   *channel->last_status = 0U;
+  *channel->last_capture_status = 0U;
   *channel->last_id = 0U;
+  *channel->last_version = 0U;
+  *channel->last_capability = 0U;
+  *channel->last_frontend = 0U;
+  *channel->last_sample_count = 0U;
+  *channel->last_drop_count = 0U;
+  *channel->last_overflow_count = 0U;
+  *channel->last_hw_last = 0U;
+  *channel->last_hw_minmax = 0U;
+  *channel->last_capture_format = 0U;
+  *channel->last_irq_pending = 0U;
+  *channel->last_irq_vector = 0U;
+  *channel->last_error_code = 0U;
+  *channel->last_error_info = 0U;
   *channel->last_word_index = 0U;
   *channel->flat_run_max = 0U;
   *channel->saturation_count = 0U;
 }
 
-static fpga_spi_loopback_result_t capture_channel(ad9288_capture_channel_t *channel)
+static fpga_spi_loopback_result_t read_static_registers(ad9288_capture_channel_t *channel)
 {
-  uint32_t data = 0U;
-  uint32_t status = 0U;
-  uint32_t start_tick;
+  uint32_t data;
 
   if (axil_read(&channel->spi, AD9288_ID_ADDR, &data) != HAL_OK)
   {
@@ -559,7 +689,268 @@ static fpga_spi_loopback_result_t capture_channel(ad9288_capture_channel_t *chan
     return fail_channel(channel, AD9288_ERR_ID);
   }
 
-  if (axil_write(&channel->spi, AD9288_CTRL_ADDR, 0x00000001UL, 0x1U) != HAL_OK)
+  if (axil_read(&channel->spi, AD9288_VERSION_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_version = data;
+  if (data != AD9288_VERSION_VALUE)
+  {
+    return fail_channel(channel, AD9288_ERR_VERSION);
+  }
+
+  if (axil_read(&channel->spi, AD9288_CAPABILITY_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_capability = data;
+  if ((data & AD9288_CAPABILITY_MASK) != AD9288_CAPABILITY_MASK)
+  {
+    return fail_channel(channel, AD9288_ERR_CAPABILITY);
+  }
+
+  if (axil_read(&channel->spi, AD9288_CAPTURE_FORMAT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_capture_format = data;
+  if (data != AD9288_CAPTURE_FORMAT_VALUE)
+  {
+    return fail_channel(channel, AD9288_ERR_CAPTURE_FORMAT);
+  }
+
+  return FPGA_SPI_TEST_PASS;
+}
+
+static fpga_spi_loopback_result_t scratch_test(ad9288_capture_channel_t *channel)
+{
+  const uint32_t patterns[2] = {
+    0x55AA1234UL ^ channel->pass_mask,
+    0xA5A50F0FUL ^ channel->pass_mask
+  };
+  uint32_t data;
+
+  for (uint32_t i = 0U; i < 2U; ++i)
+  {
+    if (axil_write(&channel->spi, AD9288_SCRATCH_ADDR, patterns[i], 0xFU) != HAL_OK)
+    {
+      return fail_channel(channel, AD9288_ERR_SPI);
+    }
+    if (axil_read(&channel->spi, AD9288_SCRATCH_ADDR, &data) != HAL_OK)
+    {
+      return fail_channel(channel, AD9288_ERR_SPI);
+    }
+    if (data != patterns[i])
+    {
+      return fail_channel(channel, AD9288_ERR_SCRATCH);
+    }
+  }
+
+  return FPGA_SPI_TEST_PASS;
+}
+
+static fpga_spi_loopback_result_t frontend_test(ad9288_capture_channel_t *channel)
+{
+  uint32_t data;
+
+  if (axil_read(&channel->spi, AD9288_FRONTEND_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_frontend = data;
+
+  return FPGA_SPI_TEST_PASS;
+}
+
+static fpga_spi_loopback_result_t enable_and_sample_stats(ad9288_capture_channel_t *channel)
+{
+  uint32_t data;
+
+  if (axil_write(&channel->spi, AD9288_CONTROL_ADDR, AD9288_CONTROL_ENABLE, 0x1U) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  if (axil_write(&channel->spi, AD9288_CONTROL_ADDR,
+                 AD9288_CONTROL_ENABLE | AD9288_CONTROL_CLEAR_OVF, 0x1U) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  if (axil_write(&channel->spi, AD9288_CONTROL_ADDR,
+                 AD9288_CONTROL_ENABLE | AD9288_CONTROL_CLEAR_STATS, 0x1U) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+
+  tx_thread_sleep(2U);
+
+  if (axil_read(&channel->spi, AD9288_STATUS_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_status = data;
+
+  if (axil_read(&channel->spi, AD9288_SAMPLE_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_sample_count = data;
+  if (data == 0U)
+  {
+    return fail_channel(channel, AD9288_ERR_STATS);
+  }
+
+  if (axil_write(&channel->spi, AD9288_CONTROL_ADDR,
+                 AD9288_CONTROL_ENABLE | AD9288_CONTROL_FREEZE_STATS, 0x1U) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  tx_thread_sleep(1U);
+  if (axil_read(&channel->spi, AD9288_SAMPLE_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_sample_count = data;
+  tx_thread_sleep(1U);
+  if (axil_read(&channel->spi, AD9288_SAMPLE_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  if (data != *channel->last_sample_count)
+  {
+    *channel->last_sample_count = data;
+    return fail_channel(channel, AD9288_ERR_STATS);
+  }
+  if (axil_write(&channel->spi, AD9288_CONTROL_ADDR, AD9288_CONTROL_ENABLE, 0x1U) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  tx_thread_sleep(1U);
+  if (axil_read(&channel->spi, AD9288_SAMPLE_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_sample_count = data;
+
+  if (axil_read(&channel->spi, AD9288_DROP_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_drop_count = data;
+
+  if (axil_read(&channel->spi, AD9288_OVERFLOW_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_overflow_count = data;
+
+  if (axil_read(&channel->spi, channel->last_sample_addr, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_hw_last = data;
+
+  if (axil_read(&channel->spi, channel->minmax_addr, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_hw_minmax = data;
+
+  return FPGA_SPI_TEST_PASS;
+}
+
+static fpga_spi_loopback_result_t prepare_irq(ad9288_capture_channel_t *channel)
+{
+  uint32_t data;
+
+  if (axil_write(&channel->spi, AD9288_IRQ_ENABLE_ADDR, AD9288_IRQ_TEST_MASK, 0x1U) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  if (axil_write(&channel->spi, AD9288_IRQ_PENDING_ADDR, 0xFFFFFFFFUL, 0xFU) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  if (axil_read(&channel->spi, AD9288_IRQ_PENDING_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_irq_pending = data;
+
+  return FPGA_SPI_TEST_PASS;
+}
+
+static fpga_spi_loopback_result_t check_and_clear_irq(ad9288_capture_channel_t *channel)
+{
+  uint32_t pending;
+  uint32_t vector;
+
+  if (axil_read(&channel->spi, AD9288_IRQ_PENDING_ADDR, &pending) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_irq_pending = pending;
+
+  if (axil_read(&channel->spi, AD9288_IRQ_VECTOR_ADDR, &vector) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_irq_vector = vector;
+
+  if (((pending | vector) & AD9288_IRQ_CAPTURE_DONE) == 0U)
+  {
+    return fail_channel(channel, AD9288_ERR_IRQ);
+  }
+
+  if (axil_write(&channel->spi, AD9288_IRQ_PENDING_ADDR, pending, 0xFU) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+
+  return FPGA_SPI_TEST_PASS;
+}
+
+static fpga_spi_loopback_result_t capture_channel(ad9288_capture_channel_t *channel)
+{
+  uint32_t data = 0U;
+  uint32_t status = 0U;
+  uint32_t start_tick;
+
+  if (read_static_registers(channel) != FPGA_SPI_TEST_PASS)
+  {
+    return FPGA_SPI_TEST_FAIL;
+  }
+  if (scratch_test(channel) != FPGA_SPI_TEST_PASS)
+  {
+    return FPGA_SPI_TEST_FAIL;
+  }
+  if (frontend_test(channel) != FPGA_SPI_TEST_PASS)
+  {
+    return FPGA_SPI_TEST_FAIL;
+  }
+  if (enable_and_sample_stats(channel) != FPGA_SPI_TEST_PASS)
+  {
+    return FPGA_SPI_TEST_FAIL;
+  }
+  if (prepare_irq(channel) != FPGA_SPI_TEST_PASS)
+  {
+    return FPGA_SPI_TEST_FAIL;
+  }
+
+  if (axil_write(&channel->spi, AD9288_CAPTURE_LENGTH_ADDR, AD9288_SAMPLE_COUNT, 0xFU) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  if (axil_write(&channel->spi, AD9288_CAPTURE_CONTROL_ADDR, AD9288_CAPTURE_CLEAR_DONE, 0x1U) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  if (axil_read(&channel->spi, AD9288_CAPTURE_SEQUENCE_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->capture_seq = data;
+
+  if (axil_write(&channel->spi, AD9288_CAPTURE_CONTROL_ADDR, AD9288_CAPTURE_START, 0x1U) != HAL_OK)
   {
     return fail_channel(channel, AD9288_ERR_START);
   }
@@ -567,28 +958,28 @@ static fpga_spi_loopback_result_t capture_channel(ad9288_capture_channel_t *chan
   start_tick = HAL_GetTick();
   do
   {
-    if (axil_read(&channel->spi, AD9288_STATUS_ADDR, &status) != HAL_OK)
+    if (axil_read(&channel->spi, AD9288_CAPTURE_STATUS_ADDR, &status) != HAL_OK)
     {
       return fail_channel(channel, AD9288_ERR_SPI);
     }
-    *channel->last_status = status;
-    if ((status & (1UL << 2)) != 0U)
+    *channel->last_capture_status = status;
+    if ((status & AD9288_CAPTURE_DONE_BIT) != 0U)
     {
       break;
     }
-  } while ((HAL_GetTick() - start_tick) < 50U);
+  } while ((HAL_GetTick() - start_tick) < 100U);
 
-  if ((status & (1UL << 2)) == 0U)
+  if ((status & AD9288_CAPTURE_DONE_BIT) == 0U)
   {
     return fail_channel(channel, AD9288_ERR_TIMEOUT);
   }
 
-  if (axil_read(&channel->spi, AD9288_SEQ_ADDR, &data) != HAL_OK)
+  if (axil_read(&channel->spi, AD9288_CAPTURE_SEQUENCE_ADDR, &data) != HAL_OK)
   {
     return fail_channel(channel, AD9288_ERR_SPI);
   }
   *channel->capture_seq = data;
-  if (axil_read(&channel->spi, AD9288_COUNT_ADDR, &data) != HAL_OK)
+  if (axil_read(&channel->spi, AD9288_CAPTURE_COUNT_ADDR, &data) != HAL_OK)
   {
     return fail_channel(channel, AD9288_ERR_SPI);
   }
@@ -596,6 +987,52 @@ static fpga_spi_loopback_result_t capture_channel(ad9288_capture_channel_t *chan
   if (*channel->capture_count != AD9288_SAMPLE_COUNT)
   {
     return fail_channel(channel, AD9288_ERR_COUNT);
+  }
+
+  if (axil_read(&channel->spi, AD9288_STATUS_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_status = data;
+  if (axil_read(&channel->spi, AD9288_SAMPLE_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_sample_count = data;
+  if (axil_read(&channel->spi, AD9288_DROP_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_drop_count = data;
+  if (axil_read(&channel->spi, AD9288_OVERFLOW_COUNT_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_overflow_count = data;
+  if (axil_read(&channel->spi, channel->last_sample_addr, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_hw_last = data;
+  if (axil_read(&channel->spi, channel->minmax_addr, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_hw_minmax = data;
+  if (axil_read(&channel->spi, AD9288_ERROR_CODE_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_error_code = data;
+  if (axil_read(&channel->spi, AD9288_ERROR_INFO_ADDR, &data) != HAL_OK)
+  {
+    return fail_channel(channel, AD9288_ERR_SPI);
+  }
+  *channel->last_error_info = data;
+
+  if (check_and_clear_irq(channel) != FPGA_SPI_TEST_PASS)
+  {
+    return FPGA_SPI_TEST_FAIL;
   }
 
   for (uint32_t word = 0U; word < AD9288_WORD_COUNT; ++word)
