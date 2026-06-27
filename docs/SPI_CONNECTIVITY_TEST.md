@@ -1,44 +1,43 @@
-# FPGA SPI Connectivity Test Firmware
+# FPGA SPI 连通性测试固件
 
-This document records the retained firmware path for checking STM32N6 to FPGA
-SPI2/SPI3/SPI4/SPI5 connectivity.
+本文档记录用于检查 STM32N6 与 FPGA 之间 SPI2/SPI3/SPI4/SPI5
+连通性的保留测试固件。
 
-## Purpose
+## 用途
 
-Use this firmware when the board needs a direct communication check for all four
-MCU-to-FPGA SPI links. It is independent from the AD9288/AD9708 application
-tests and is meant for bring-up, connector checks, and regression after
-hardware rework.
+当需要直接验证 MCU 到 FPGA 的 4 路 SPI 通信链路时，使用该固件。它独立于
+AD9288/AD9708 应用测试，主要用于板级 bring-up、连接器检查、硬件返修后的
+回归验证。
 
-The test runs each bus sequentially:
+测试按顺序依次执行 4 路总线：
 
-- SPI2, CS = PC1
-- SPI3, CS = PD7
-- SPI4, CS = PE11
-- SPI5, CS = PH6
+- SPI2，CS = PC1
+- SPI3，CS = PD7
+- SPI4，CS = PE11
+- SPI5，CS = PH6
 
-The FPGA must be programmed with the reference multi-AXI bitstream:
+FPGA 侧需要先下载 reference multi-AXI bitstream：
 
 ```powershell
 cd D:\project\FPGA_Agent\xc7a100t\system_design
 & 'D:\Xilinx\Vivado\2023.2\bin\vivado.bat' -mode batch -source projects/c7a100t_reference/tcl/program_bit.tcl -tclargs build/ac7100b_mcu_multi_axi/output/ac7100b_mcu_multi_axi.bit
 ```
 
-## MCU Build
+## MCU 编译
 
-The retained test is implemented in:
+保留测试代码位于：
 
 - `Appli/Core/Src/fpga_spi_connectivity_test.c`
 - `Appli/Core/Inc/fpga_spi_connectivity_test.h`
 
-It is compiled into the project but remains disabled unless this CMake option is
-set:
+该模块会参与工程编译，但默认不运行。只有打开下面的 CMake 开关后，启动时
+才会执行四路 SPI 连通性测试：
 
 ```text
 FPGA_SPI_CONNECTIVITY_STARTUP_TEST=1
 ```
 
-Recommended build command for a standalone connectivity firmware:
+推荐使用下面命令生成独立连通性测试固件：
 
 ```powershell
 cd D:\project\stm32n6\OSC_AWG_LCR
@@ -51,87 +50,87 @@ cmake -S Appli -B Appli\build\Debug -DCMAKE_BUILD_TYPE=Debug `
 cmake --build Appli\build\Debug
 ```
 
-Optionally preserve the generated ELF under a fixed name:
+可以选择把生成的 ELF 另存为固定名称，避免被后续普通编译覆盖：
 
 ```powershell
 Copy-Item -Force Appli\build\Debug\AWG_OSC_Appli.elf Appli\build\Debug\AWG_OSC_Appli_spi_connectivity.elf
 ```
 
-Build outputs are ignored by git, so regenerate the ELF when needed.
+构建产物已被 git 忽略；需要使用时重新生成即可。
 
-## MCU Program
+## MCU 烧录
 
 ```powershell
 cd D:\project\stm32n6\OSC_AWG_LCR
 STM32_Programmer_CLI -c port=SWD mode=UR -halt -w Appli/build/Debug/AWG_OSC_Appli_spi_connectivity.elf -g 0x34000400
 ```
 
-If using the normal output name:
+如果使用普通输出文件名：
 
 ```powershell
 STM32_Programmer_CLI -c port=SWD mode=UR -halt -w Appli/build/Debug/AWG_OSC_Appli.elf -g 0x34000400
 ```
 
-## Result Variables
+## 结果变量
 
-Get current addresses from the ELF before reading memory:
+读内存前，先从 ELF 中获取当前符号地址：
 
 ```powershell
 & 'D:\ST\STM32CubeCLT_1.21.0\GNU-tools-for-STM32\bin\arm-none-eabi-nm.exe' -n Appli\build\Debug\AWG_OSC_Appli_spi_connectivity.elf | Select-String 'g_fpga_spi_conn_'
 ```
 
-Core variables:
+核心结果变量：
 
 - `g_fpga_spi_conn_sample_count`
-- `g_fpga_spi_conn_result`: 1 = PASS, 2 = FAIL
-- `g_fpga_spi_conn_pass_mask`: expected `0xF`
-- `g_fpga_spi_conn_fail_mask`: expected `0x0`
+- `g_fpga_spi_conn_result`：1 = PASS，2 = FAIL
+- `g_fpga_spi_conn_pass_mask`：期望 `0xF`
+- `g_fpga_spi_conn_fail_mask`：期望 `0x0`
 - `g_fpga_spi_conn_channel_phase[4]`
-- `g_fpga_spi_conn_channel_item_pass_mask[4]`: expected `0x7FFF` per channel
-- `g_fpga_spi_conn_channel_item_fail_mask[4]`: expected `0`
+- `g_fpga_spi_conn_channel_item_pass_mask[4]`：每路期望 `0x7FFF`
+- `g_fpga_spi_conn_channel_item_fail_mask[4]`：期望 `0`
 - `g_fpga_spi_conn_channel_expected[4]`
 - `g_fpga_spi_conn_channel_actual[4]`
-- `g_fpga_spi_conn_axil_words_written[4]`: expected `8192` per channel
-- `g_fpga_spi_conn_axil_words_read[4]`: expected `8192` per channel
-- `g_fpga_spi_conn_axil_bytes_verified[4]`: expected `32768` per channel
+- `g_fpga_spi_conn_axil_words_written[4]`：每路期望 `8192`
+- `g_fpga_spi_conn_axil_words_read[4]`：每路期望 `8192`
+- `g_fpga_spi_conn_axil_bytes_verified[4]`：每路期望 `32768`
 
-The channel order is SPI2, SPI3, SPI4, SPI5.
+通道顺序固定为 SPI2、SPI3、SPI4、SPI5。
 
-Example read after one run:
+单轮运行后可用下面命令读取结果区域：
 
 ```powershell
 STM32_Programmer_CLI -c port=SWD mode=HotPlug -halt -r32 <g_fpga_spi_conn_sample_count_addr> 400
 ```
 
-Use HotPlug halt so SRAM state is not cleared by reset.
+建议使用 HotPlug halt，避免 reset 清空 SRAM 中的测试结果。
 
-## Test Coverage
+## 测试覆盖项
 
-Each channel performs:
+每一路 SPI 都会执行：
 
-- status signature read
-- protocol error injection and recovery
-- CRC/header/length/command error counter checks
-- AXI core ID read
-- readonly/unmapped DECERR checks
-- scratch register write/read
-- byte-lane WSTRB checks
-- BRAM last-address write/read
-- 8192 32-bit word BRAM write/read with per-channel salt
-- final status check
+- 状态签名读取
+- 协议错误注入与恢复
+- CRC/header/length/command 错误计数检查
+- AXI core ID 读取
+- 只读寄存器/unmapped 地址 DECERR 检查
+- scratch 寄存器写读
+- WSTRB 字节写使能检查
+- BRAM 最后地址写读
+- 8192 个 32-bit word BRAM 写读，每路使用不同 salt
+- 最终状态检查
 
-The default connectivity firmware uses conservative SPI prescaling:
+默认连通性固件使用保守 SPI 分频：
 
 ```text
 g_fpga_spi_conn_baud_prescaler = 0x00200020
 ```
 
-This keeps link/connectivity diagnosis separate from high-speed stress testing.
+这样可以把“链路/连接诊断”和“高速压力测试”分开，避免混淆问题来源。
 
-## 2026-06-28 Board Result
+## 2026-06-28 上板结果
 
-With reference FPGA bitstream `ac7100b_mcu_multi_axi.bit` and the retained
-connectivity firmware:
+使用 reference FPGA bitstream `ac7100b_mcu_multi_axi.bit` 与保留连通性固件时，
+本次实测结果如下：
 
 ```text
 g_fpga_spi_conn_sample_count = 1
@@ -140,14 +139,14 @@ g_fpga_spi_conn_pass_mask    = 0x7
 g_fpga_spi_conn_fail_mask    = 0x8
 ```
 
-Interpretation:
+解释：
 
 - SPI2 PASS
 - SPI3 PASS
 - SPI4 PASS
 - SPI5 FAIL
 
-Observed SPI5 details:
+SPI5 观测细节：
 
 ```text
 expected ACK = 0x5E
@@ -156,7 +155,7 @@ last TX      = A5 5A 04 00 20 00 ... 04 D9 8A 19
 last RX      = mostly FF
 ```
 
-FPGA-side debug counters at the same stop point:
+同一停止点下，FPGA 侧 debug 计数器为：
 
 ```text
 SPI2 frame=000081BE sck=00551098 byte=000AA213 header_err=00000001
@@ -165,6 +164,5 @@ SPI4 frame=00008024 sck=00541D31 byte=000A83A5 header_err=00000001
 SPI5 frame=00000003 sck=0000015A byte=0000002B header_err=00000002
 ```
 
-Conclusion: the retained firmware and FPGA framework can validate all four
-links. In this run, SPI2/SPI3/SPI4 completed the full test matrix while SPI5
-still showed a physical/protocol receive issue.
+结论：该保留固件与 FPGA reference 框架可以验证四路 SPI 链路。本次测试中，
+SPI2/SPI3/SPI4 完成完整测试矩阵并通过，SPI5 仍存在物理链路或协议接收异常。
