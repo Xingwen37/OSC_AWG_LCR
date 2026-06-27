@@ -1,0 +1,367 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file    dac8562_test.c
+  * @brief   DAC8562 closed-loop register test through FPGA AXI-Lite.
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+
+#include "dac8562_test.h"
+
+#include "fpga_axil.h"
+#include "spi.h"
+
+#define AD_DA_BASE_ADDR                 0x00200000UL
+#define AD_DA_ID_ADDR                   (AD_DA_BASE_ADDR + 0x0000UL)
+#define AD_DA_VERSION_ADDR              (AD_DA_BASE_ADDR + 0x0004UL)
+#define DAC8562_CONTROL_ADDR            (AD_DA_BASE_ADDR + 0x0020UL)
+#define DAC8562_DATA_A_ADDR             (AD_DA_BASE_ADDR + 0x0024UL)
+#define DAC8562_DATA_B_ADDR             (AD_DA_BASE_ADDR + 0x0028UL)
+#define DAC8562_STATUS_ADDR             (AD_DA_BASE_ADDR + 0x002CUL)
+#define DAC8562_APPLIED_A_ADDR          (AD_DA_BASE_ADDR + 0x0030UL)
+#define DAC8562_APPLIED_B_ADDR          (AD_DA_BASE_ADDR + 0x0034UL)
+#define DAC8562_UPDATE_COUNT_ADDR       (AD_DA_BASE_ADDR + 0x0038UL)
+
+#define AD_DA_ID_VALUE                  0x41444441UL
+#define AD_DA_VERSION_VALUE             0x00020000UL
+#define DAC8562_STATUS_BUSY             (1UL << 0)
+#define DAC8562_STATUS_INITIALIZED      (1UL << 1)
+#define DAC8562_STATUS_ERROR            (1UL << 2)
+#define DAC8562_STATUS_PENDING_A        (1UL << 3)
+#define DAC8562_STATUS_PENDING_B        (1UL << 4)
+#define DAC8562_CONTROL_MODE_MANUAL     0x00000000UL
+#define DAC8562_CONTROL_UPDATE_ALL      (1UL << 10)
+#define DAC8562_CONTROL_ZERO_ALL        (1UL << 12)
+#define DAC8562_CONTROL_CLEAR_ERROR     (1UL << 13)
+#define DAC8562_IDLE_MASK               (DAC8562_STATUS_BUSY | \
+                                         DAC8562_STATUS_PENDING_A | \
+                                         DAC8562_STATUS_PENDING_B)
+#define DAC8562_WAIT_RETRIES            100U
+#define DAC8562_WAIT_DELAY_MS           2U
+
+volatile uint32_t g_dac8562_test_done;
+volatile uint32_t g_dac8562_test_result;
+volatile uint32_t g_dac8562_test_error;
+volatile uint32_t g_dac8562_test_status;
+volatile uint32_t g_dac8562_test_id;
+volatile uint32_t g_dac8562_test_version;
+volatile uint32_t g_dac8562_test_target_a;
+volatile uint32_t g_dac8562_test_target_b;
+volatile uint32_t g_dac8562_test_data_a;
+volatile uint32_t g_dac8562_test_data_b;
+volatile uint32_t g_dac8562_test_applied_a;
+volatile uint32_t g_dac8562_test_applied_b;
+volatile uint32_t g_dac8562_test_update_count_before;
+volatile uint32_t g_dac8562_test_update_count;
+volatile uint32_t g_dac8562_test_zero_status;
+volatile uint32_t g_dac8562_test_zero_a;
+volatile uint32_t g_dac8562_test_zero_b;
+volatile uint32_t g_dac8562_test_last_hal_status;
+
+static fpga_axil_channel_t make_dac_channel(void)
+{
+  fpga_axil_channel_t ch;
+  fpga_axil_channel_init(&ch, &hspi2, FPGA_AXIL_SPI2_CS_PORT,
+                         FPGA_AXIL_SPI2_CS_PIN, &g_dac8562_test_last_hal_status);
+  return ch;
+}
+
+static dac8562_test_result_t fail_test(dac8562_test_error_t error)
+{
+  g_dac8562_test_error = (uint32_t)error;
+  g_dac8562_test_result = DAC8562_TEST_FAIL;
+  return DAC8562_TEST_FAIL;
+}
+
+static HAL_StatusTypeDef read_status(fpga_axil_channel_t *ch, uint32_t *status)
+{
+  HAL_StatusTypeDef ret = fpga_axil_read32(ch, DAC8562_STATUS_ADDR, status);
+  if (ret == HAL_OK)
+  {
+    g_dac8562_test_status = *status;
+  }
+  return ret;
+}
+
+static HAL_StatusTypeDef wait_status_mask(fpga_axil_channel_t *ch,
+                                          uint32_t mask,
+                                          uint32_t expected)
+{
+  uint32_t status = 0U;
+  for (uint32_t i = 0U; i < DAC8562_WAIT_RETRIES; ++i)
+  {
+    if (read_status(ch, &status) != HAL_OK)
+    {
+      return HAL_ERROR;
+    }
+    if ((status & mask) == expected)
+    {
+      return HAL_OK;
+    }
+    HAL_Delay(DAC8562_WAIT_DELAY_MS);
+  }
+  return HAL_TIMEOUT;
+}
+
+static HAL_StatusTypeDef wait_ready(fpga_axil_channel_t *ch)
+{
+  return wait_status_mask(ch, DAC8562_STATUS_BUSY | DAC8562_STATUS_INITIALIZED,
+                          DAC8562_STATUS_INITIALIZED);
+}
+
+static HAL_StatusTypeDef wait_idle(fpga_axil_channel_t *ch)
+{
+  return wait_status_mask(ch, DAC8562_IDLE_MASK, 0U);
+}
+
+static HAL_StatusTypeDef dac8562_clear_error(fpga_axil_channel_t *ch)
+{
+  return fpga_axil_write32(ch, DAC8562_CONTROL_ADDR,
+                           DAC8562_CONTROL_MODE_MANUAL | DAC8562_CONTROL_CLEAR_ERROR,
+                           0xFU);
+}
+
+static HAL_StatusTypeDef dac8562_set_codes_on_channel(fpga_axil_channel_t *ch,
+                                                      uint16_t code_a,
+                                                      uint16_t code_b)
+{
+  if (wait_ready(ch) != HAL_OK)
+  {
+    return HAL_TIMEOUT;
+  }
+  if (dac8562_clear_error(ch) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+  if (fpga_axil_write32(ch, DAC8562_DATA_A_ADDR, code_a, 0x3U) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+  if (fpga_axil_write32(ch, DAC8562_DATA_B_ADDR, code_b, 0x3U) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+  if (fpga_axil_write32(ch, DAC8562_CONTROL_ADDR,
+                        DAC8562_CONTROL_MODE_MANUAL | DAC8562_CONTROL_UPDATE_ALL,
+                        0xFU) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+  return wait_idle(ch);
+}
+
+static HAL_StatusTypeDef dac8562_zero_outputs_on_channel(fpga_axil_channel_t *ch)
+{
+  if (wait_ready(ch) != HAL_OK)
+  {
+    return HAL_TIMEOUT;
+  }
+  if (fpga_axil_write32(ch, DAC8562_CONTROL_ADDR,
+                        DAC8562_CONTROL_MODE_MANUAL | DAC8562_CONTROL_ZERO_ALL,
+                        0xFU) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+  return wait_idle(ch);
+}
+
+uint16_t dac8562_voltage_mv_to_code(uint32_t millivolts)
+{
+  if (millivolts >= 2500UL)
+  {
+    return 0xFFFFU;
+  }
+  return (uint16_t)(((millivolts * 65535UL) + 1250UL) / 2500UL);
+}
+
+HAL_StatusTypeDef dac8562_set_codes(uint16_t code_a, uint16_t code_b)
+{
+  fpga_axil_channel_t ch = make_dac_channel();
+  HAL_StatusTypeDef ret;
+
+  ret = fpga_axil_configure_spi(&hspi2, &g_dac8562_test_last_hal_status);
+  if (ret != HAL_OK)
+  {
+    return ret;
+  }
+  return dac8562_set_codes_on_channel(&ch, code_a, code_b);
+}
+
+HAL_StatusTypeDef dac8562_zero_outputs(void)
+{
+  fpga_axil_channel_t ch = make_dac_channel();
+  HAL_StatusTypeDef ret;
+
+  ret = fpga_axil_configure_spi(&hspi2, &g_dac8562_test_last_hal_status);
+  if (ret != HAL_OK)
+  {
+    return ret;
+  }
+  return dac8562_zero_outputs_on_channel(&ch);
+}
+
+dac8562_test_result_t dac8562_closed_loop_test(void)
+{
+  fpga_axil_channel_t ch = make_dac_channel();
+  uint32_t data = 0U;
+  const uint16_t target_a = dac8562_voltage_mv_to_code(625U);
+  const uint16_t target_b = dac8562_voltage_mv_to_code(1250U);
+
+  g_dac8562_test_done = 0U;
+  g_dac8562_test_result = DAC8562_TEST_IDLE;
+  g_dac8562_test_error = DAC8562_TEST_ERR_NONE;
+  g_dac8562_test_status = 0U;
+  g_dac8562_test_id = 0U;
+  g_dac8562_test_version = 0U;
+  g_dac8562_test_target_a = target_a;
+  g_dac8562_test_target_b = target_b;
+  g_dac8562_test_data_a = 0U;
+  g_dac8562_test_data_b = 0U;
+  g_dac8562_test_applied_a = 0U;
+  g_dac8562_test_applied_b = 0U;
+  g_dac8562_test_update_count_before = 0U;
+  g_dac8562_test_update_count = 0U;
+  g_dac8562_test_zero_status = 0U;
+  g_dac8562_test_zero_a = 0xFFFFFFFFUL;
+  g_dac8562_test_zero_b = 0xFFFFFFFFUL;
+
+  if (fpga_axil_configure_spi(&hspi2, &g_dac8562_test_last_hal_status) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  if (fpga_axil_read32(&ch, AD_DA_ID_ADDR, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_id = data;
+  if (data != AD_DA_ID_VALUE)
+  {
+    return fail_test(DAC8562_TEST_ERR_ID);
+  }
+  if (fpga_axil_read32(&ch, AD_DA_VERSION_ADDR, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_version = data;
+  if (data != AD_DA_VERSION_VALUE)
+  {
+    return fail_test(DAC8562_TEST_ERR_VERSION);
+  }
+  if (wait_ready(&ch) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_INIT_TIMEOUT);
+  }
+  if (dac8562_clear_error(&ch) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_UPDATE_COUNT_ADDR, &data) == HAL_OK)
+  {
+    g_dac8562_test_update_count_before = data;
+  }
+
+  if (dac8562_set_codes_on_channel(&ch, target_a, target_b) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_UPDATE_TIMEOUT);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_DATA_A_ADDR, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_data_a = data;
+  if ((data & 0xFFFFUL) != target_a)
+  {
+    return fail_test(DAC8562_TEST_ERR_DATA_A);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_DATA_B_ADDR, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_data_b = data;
+  if ((data & 0xFFFFUL) != target_b)
+  {
+    return fail_test(DAC8562_TEST_ERR_DATA_B);
+  }
+  if (read_status(&ch, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  if ((data & (DAC8562_STATUS_ERROR | DAC8562_IDLE_MASK)) != 0U)
+  {
+    return fail_test(DAC8562_TEST_ERR_STATUS);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_APPLIED_A_ADDR, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_applied_a = data;
+  if ((data & 0xFFFFUL) != target_a)
+  {
+    return fail_test(DAC8562_TEST_ERR_APPLIED_A);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_APPLIED_B_ADDR, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_applied_b = data;
+  if ((data & 0xFFFFUL) != target_b)
+  {
+    return fail_test(DAC8562_TEST_ERR_APPLIED_B);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_UPDATE_COUNT_ADDR, &data) == HAL_OK)
+  {
+    g_dac8562_test_update_count = data;
+  }
+  if (g_dac8562_test_update_count == g_dac8562_test_update_count_before)
+  {
+    return fail_test(DAC8562_TEST_ERR_UPDATE_COUNT);
+  }
+
+  if (dac8562_zero_outputs_on_channel(&ch) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_ZERO_TIMEOUT);
+  }
+  if (read_status(&ch, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_zero_status = data;
+  if ((data & (DAC8562_STATUS_ERROR | DAC8562_IDLE_MASK)) != 0U)
+  {
+    return fail_test(DAC8562_TEST_ERR_STATUS);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_APPLIED_A_ADDR, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_zero_a = data;
+  if ((data & 0xFFFFUL) != 0U)
+  {
+    return fail_test(DAC8562_TEST_ERR_ZERO_A);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_APPLIED_B_ADDR, &data) != HAL_OK)
+  {
+    return fail_test(DAC8562_TEST_ERR_SPI);
+  }
+  g_dac8562_test_zero_b = data;
+  if ((data & 0xFFFFUL) != 0U)
+  {
+    return fail_test(DAC8562_TEST_ERR_ZERO_B);
+  }
+  if (fpga_axil_read32(&ch, DAC8562_UPDATE_COUNT_ADDR, &data) == HAL_OK)
+  {
+    g_dac8562_test_update_count = data;
+  }
+
+  g_dac8562_test_error = DAC8562_TEST_ERR_NONE;
+  g_dac8562_test_result = DAC8562_TEST_PASS;
+  return DAC8562_TEST_PASS;
+}
+
+void dac8562_closed_loop_startup_test(void)
+{
+  g_dac8562_test_done = 0U;
+  g_dac8562_test_result = (uint32_t)dac8562_closed_loop_test();
+  g_dac8562_test_done = 0x44414331UL;
+}

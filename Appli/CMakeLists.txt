@@ -19,6 +19,11 @@ endif()
 
 message("Build type: " ${CMAKE_BUILD_TYPE})
 
+set(FPGA_SPI_GPDMA_STARTUP_TEST 0 CACHE STRING "Run FPGA SPI/GPDMA startup test")
+set(DAC8562_CLOSED_LOOP_STARTUP_TEST 0 CACHE STRING "Run DAC8562 FPGA register closed-loop startup test")
+set(AD9708_FULL_STARTUP_TEST 0 CACHE STRING "Run AD9708 SPI4/SPI5 full startup test")
+set(AD9708_SCOPE_SWEEP_TEST 0 CACHE STRING "Run AD9708 SPI4 scope sweep test")
+
 # Enable compile command to ease indexing with e.g. clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 
@@ -68,7 +73,10 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # This define flips those headers to the bare-include branch.
     LV_LVGL_H_INCLUDE_SIMPLE
     TX_INCLUDE_USER_DEFINE_FILE
-    FPGA_SPI_GPDMA_STARTUP_TEST=0
+    FPGA_SPI_GPDMA_STARTUP_TEST=${FPGA_SPI_GPDMA_STARTUP_TEST}
+    DAC8562_CLOSED_LOOP_STARTUP_TEST=${DAC8562_CLOSED_LOOP_STARTUP_TEST}
+    AD9708_FULL_STARTUP_TEST=${AD9708_FULL_STARTUP_TEST}
+    AD9708_SCOPE_SWEEP_TEST=${AD9708_SCOPE_SWEEP_TEST}
 )
 
 # Enable CMake support for ASM and C languages
@@ -297,6 +305,10 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ad9708.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ad9708_test.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/dac8562_test.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fpga_axil.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fpga_spi_loopback.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/stm32n6xx_hal_timebase_tim.c
     ${BSP_SOURCES}

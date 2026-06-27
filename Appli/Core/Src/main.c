@@ -43,6 +43,8 @@
 #include "lvgl.h"
 #include "core/ui_kernel.h"
 #include "tp_reset.h"
+#include "ad9708_test.h"
+#include "dac8562_test.h"
 #include "fpga_spi_loopback.h"
 #include "tx_api.h"
 /* USER CODE END Includes */
@@ -75,6 +77,18 @@
 /* USER CODE BEGIN PM */
 #ifndef FPGA_SPI_GPDMA_STARTUP_TEST
 #define FPGA_SPI_GPDMA_STARTUP_TEST 0
+#endif
+
+#ifndef DAC8562_CLOSED_LOOP_STARTUP_TEST
+#define DAC8562_CLOSED_LOOP_STARTUP_TEST 0
+#endif
+
+#ifndef AD9708_FULL_STARTUP_TEST
+#define AD9708_FULL_STARTUP_TEST 0
+#endif
+
+#ifndef AD9708_SCOPE_SWEEP_TEST
+#define AD9708_SCOPE_SWEEP_TEST 0
 #endif
 
 /* USER CODE END PM */
@@ -193,6 +207,15 @@ int main(void)
 
 #if FPGA_SPI_GPDMA_STARTUP_TEST
   fpga_spi_gpdma_startup_test();
+#endif
+#if DAC8562_CLOSED_LOOP_STARTUP_TEST
+  dac8562_closed_loop_startup_test();
+#endif
+#if AD9708_FULL_STARTUP_TEST
+  ad9708_full_startup_test();
+#endif
+#if AD9708_SCOPE_SWEEP_TEST
+  ad9708_scope_sweep_test();
 #endif
 
   /* Kick off touch IC reset pulse NOW so the 100ms settle window overlaps

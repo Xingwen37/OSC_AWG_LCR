@@ -1,0 +1,303 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file    fpga_axil.c
+  * @brief   AXI-Lite access to FPGA registers over the existing SPI protocol.
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+
+#include "fpga_axil.h"
+
+#include "gpdma.h"
+#include "spi.h"
+#include <stddef.h>
+
+#define FPGA_AXIL_MAGIC0              0xA5U
+#define FPGA_AXIL_MAGIC1              0x5AU
+#define FPGA_AXIL_CMD_READ_MAILBOX    0x20U
+#define FPGA_AXIL_CMD_WRITE           0x30U
+#define FPGA_AXIL_CMD_READ            0x31U
+#define FPGA_AXIL_ACK_OK              0x5EU
+#define FPGA_AXIL_TIMEOUT_MS          1000U
+#define FPGA_AXIL_RSP_LEN             12U
+#define FPGA_AXIL_RSP_MARKER          0x53U
+#define FPGA_AXIL_USE_GPDMA           0U
+#define FPGA_AXIL_RESPONSE_RETRIES    100U
+#define FPGA_AXIL_MAX_PAYLOAD         64U
+#define FPGA_AXIL_FRAME_HDR_LEN       6U
+#define FPGA_AXIL_FRAME_CRC_LEN       4U
+#define FPGA_AXIL_FRAME_ACK_LEN       1U
+#define FPGA_AXIL_MAX_FRAME_LEN       (FPGA_AXIL_MAX_PAYLOAD + FPGA_AXIL_FRAME_HDR_LEN + \
+                                       FPGA_AXIL_FRAME_CRC_LEN + FPGA_AXIL_FRAME_ACK_LEN)
+
+static uint8_t s_tx_frame[FPGA_AXIL_MAX_FRAME_LEN] GPDMA_BUFFER;
+static uint8_t s_rx_frame[FPGA_AXIL_MAX_FRAME_LEN] GPDMA_BUFFER;
+
+volatile uint32_t g_fpga_axil_debug[6];
+
+static uint32_t crc32_update(uint32_t crc, uint8_t data)
+{
+  crc ^= data;
+  for (uint32_t i = 0U; i < 8U; ++i)
+  {
+    crc = ((crc & 1U) != 0U) ? ((crc >> 1) ^ 0xEDB88320UL) : (crc >> 1);
+  }
+  return crc;
+}
+
+static uint32_t load_le32(const uint8_t *p)
+{
+  return ((uint32_t)p[0]) | ((uint32_t)p[1] << 8) |
+         ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void store_le32(uint8_t *p, uint32_t value)
+{
+  p[0] = (uint8_t)value;
+  p[1] = (uint8_t)(value >> 8);
+  p[2] = (uint8_t)(value >> 16);
+  p[3] = (uint8_t)(value >> 24);
+}
+
+static void cs_high(const fpga_axil_channel_t *ch)
+{
+  HAL_GPIO_WritePin(ch->cs_port, ch->cs_pin, GPIO_PIN_SET);
+}
+
+static void cs_low(const fpga_axil_channel_t *ch)
+{
+  HAL_GPIO_WritePin(ch->cs_port, ch->cs_pin, GPIO_PIN_RESET);
+}
+
+static uint8_t next_seq(fpga_axil_channel_t *ch)
+{
+  uint8_t seq = ch->seq;
+  ch->seq = (uint8_t)(ch->seq + 1U);
+  return seq;
+}
+
+static HAL_StatusTypeDef spi_transfer(SPI_HandleTypeDef *hspi,
+                                      uint8_t *tx,
+                                      uint8_t *rx,
+                                      uint16_t length)
+{
+#if FPGA_AXIL_USE_GPDMA
+  uint32_t start;
+  HAL_StatusTypeDef status;
+
+  gpdma_prepare_tx_buffer(tx, length);
+  gpdma_prepare_rx_buffer(rx, length);
+  status = HAL_SPI_TransmitReceive_DMA(hspi, tx, rx, length);
+  if (status != HAL_OK)
+  {
+    return status;
+  }
+
+  start = HAL_GetTick();
+  while (HAL_SPI_GetState(hspi) != HAL_SPI_STATE_READY)
+  {
+    if ((HAL_GetTick() - start) >= FPGA_AXIL_TIMEOUT_MS)
+    {
+      (void)HAL_SPI_Abort(hspi);
+      return HAL_TIMEOUT;
+    }
+  }
+
+  gpdma_complete_rx_buffer(rx, length);
+  return (HAL_SPI_GetError(hspi) == HAL_SPI_ERROR_NONE) ? HAL_OK : HAL_ERROR;
+#else
+  return HAL_SPI_TransmitReceive(hspi, tx, rx, length, FPGA_AXIL_TIMEOUT_MS);
+#endif
+}
+
+static HAL_StatusTypeDef transfer_frame(fpga_axil_channel_t *ch,
+                                        uint8_t command,
+                                        uint8_t seq,
+                                        const uint8_t *payload,
+                                        uint16_t length)
+{
+  uint32_t crc = 0xFFFFFFFFUL;
+  uint16_t frame_len;
+  HAL_StatusTypeDef status;
+
+  if ((length > FPGA_AXIL_MAX_PAYLOAD) ||
+      ((uint32_t)length + FPGA_AXIL_FRAME_HDR_LEN + FPGA_AXIL_FRAME_CRC_LEN +
+       FPGA_AXIL_FRAME_ACK_LEN > FPGA_AXIL_MAX_FRAME_LEN))
+  {
+    return HAL_ERROR;
+  }
+
+  frame_len = (uint16_t)(FPGA_AXIL_FRAME_HDR_LEN + length +
+                         FPGA_AXIL_FRAME_CRC_LEN + FPGA_AXIL_FRAME_ACK_LEN);
+  for (uint16_t i = 0U; i < frame_len; ++i)
+  {
+    s_tx_frame[i] = 0U;
+    s_rx_frame[i] = 0U;
+  }
+
+  s_tx_frame[0] = FPGA_AXIL_MAGIC0;
+  s_tx_frame[1] = FPGA_AXIL_MAGIC1;
+  s_tx_frame[2] = command;
+  s_tx_frame[3] = seq;
+  s_tx_frame[4] = (uint8_t)length;
+  s_tx_frame[5] = (uint8_t)(length >> 8);
+
+  crc = crc32_update(crc, command);
+  crc = crc32_update(crc, seq);
+  crc = crc32_update(crc, (uint8_t)length);
+  crc = crc32_update(crc, (uint8_t)(length >> 8));
+  for (uint16_t i = 0U; i < length; ++i)
+  {
+    uint8_t value = (payload != NULL) ? payload[i] : 0U;
+    s_tx_frame[FPGA_AXIL_FRAME_HDR_LEN + i] = value;
+    crc = crc32_update(crc, value);
+  }
+  store_le32(&s_tx_frame[FPGA_AXIL_FRAME_HDR_LEN + length], ~crc);
+
+  cs_low(ch);
+  status = spi_transfer(ch->hspi, s_tx_frame, s_rx_frame, frame_len);
+  cs_high(ch);
+  g_fpga_axil_debug[0] = frame_len;
+  g_fpga_axil_debug[1] = (uint32_t)status;
+  g_fpga_axil_debug[2] = s_rx_frame[frame_len - 1U];
+  g_fpga_axil_debug[3] = load_le32(&s_rx_frame[0]);
+  g_fpga_axil_debug[4] = load_le32(&s_rx_frame[4]);
+  g_fpga_axil_debug[5] = load_le32(&s_rx_frame[8]);
+  if (ch->last_hal_status != NULL)
+  {
+    *ch->last_hal_status = (uint32_t)status;
+  }
+  if (status != HAL_OK)
+  {
+    return status;
+  }
+  return (s_rx_frame[frame_len - 1U] == FPGA_AXIL_ACK_OK) ? HAL_OK : HAL_ERROR;
+}
+
+static HAL_StatusTypeDef issue_write(fpga_axil_channel_t *ch,
+                                     uint32_t address,
+                                     uint32_t data,
+                                     uint8_t strobe)
+{
+  uint8_t payload[12];
+  store_le32(&payload[0], address);
+  store_le32(&payload[4], data);
+  store_le32(&payload[8], strobe & 0x0FU);
+  ch->pending_cmd = FPGA_AXIL_CMD_WRITE;
+  ch->pending_seq = next_seq(ch);
+  ch->pending_address = address;
+  ch->response_retries = 0U;
+  return transfer_frame(ch, ch->pending_cmd, ch->pending_seq, payload, sizeof(payload));
+}
+
+static HAL_StatusTypeDef issue_read(fpga_axil_channel_t *ch, uint32_t address)
+{
+  uint8_t payload[4];
+  store_le32(payload, address);
+  ch->pending_cmd = FPGA_AXIL_CMD_READ;
+  ch->pending_seq = next_seq(ch);
+  ch->pending_address = address;
+  ch->response_retries = 0U;
+  return transfer_frame(ch, ch->pending_cmd, ch->pending_seq, payload, sizeof(payload));
+}
+
+static int poll_response(fpga_axil_channel_t *ch, uint32_t *data)
+{
+  const uint8_t *response;
+
+  if (transfer_frame(ch, FPGA_AXIL_CMD_READ_MAILBOX, next_seq(ch), NULL,
+                     FPGA_AXIL_RSP_LEN) != HAL_OK)
+  {
+    return -1;
+  }
+
+  response = &s_rx_frame[FPGA_AXIL_FRAME_HDR_LEN];
+  if ((response[3] != FPGA_AXIL_RSP_MARKER) ||
+      (response[2] != ch->pending_seq) ||
+      (response[1] != ch->pending_cmd))
+  {
+    ch->response_retries++;
+    return (ch->response_retries < FPGA_AXIL_RESPONSE_RETRIES) ? 0 : -1;
+  }
+  if ((response[0] != 0U) || (load_le32(&response[4]) != ch->pending_address))
+  {
+    return -1;
+  }
+
+  *data = load_le32(&response[8]);
+  return 1;
+}
+
+void fpga_axil_channel_init(fpga_axil_channel_t *ch,
+                            SPI_HandleTypeDef *hspi,
+                            GPIO_TypeDef *cs_port,
+                            uint16_t cs_pin,
+                            volatile uint32_t *last_hal_status)
+{
+  ch->hspi = hspi;
+  ch->cs_port = cs_port;
+  ch->cs_pin = cs_pin;
+  ch->seq = 0U;
+  ch->pending_seq = 0U;
+  ch->pending_cmd = 0U;
+  ch->pending_address = 0U;
+  ch->response_retries = 0U;
+  ch->last_hal_status = last_hal_status;
+  cs_high(ch);
+}
+
+HAL_StatusTypeDef fpga_axil_configure_spi(SPI_HandleTypeDef *hspi,
+                                          volatile uint32_t *last_hal_status)
+{
+  hspi->Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi->Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_64;
+  if (HAL_SPI_Init(hspi) == HAL_OK)
+  {
+    if (last_hal_status != NULL)
+    {
+      *last_hal_status = HAL_OK;
+    }
+    return HAL_OK;
+  }
+  if (last_hal_status != NULL)
+  {
+    *last_hal_status = HAL_ERROR;
+  }
+  return HAL_ERROR;
+}
+
+HAL_StatusTypeDef fpga_axil_read32(fpga_axil_channel_t *ch,
+                                   uint32_t address,
+                                   uint32_t *data)
+{
+  int state;
+  if (issue_read(ch, address) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+  do
+  {
+    state = poll_response(ch, data);
+  } while (state == 0);
+  return (state > 0) ? HAL_OK : HAL_ERROR;
+}
+
+HAL_StatusTypeDef fpga_axil_write32(fpga_axil_channel_t *ch,
+                                    uint32_t address,
+                                    uint32_t data,
+                                    uint8_t strobe)
+{
+  uint32_t ignored = 0U;
+  int state;
+  if (issue_write(ch, address, data, strobe) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+  do
+  {
+    state = poll_response(ch, &ignored);
+  } while (state == 0);
+  return (state > 0) ? HAL_OK : HAL_ERROR;
+}
