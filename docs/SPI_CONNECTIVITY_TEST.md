@@ -166,3 +166,33 @@ SPI5 frame=00000003 sck=0000015A byte=0000002B header_err=00000002
 
 结论：该保留固件与 FPGA reference 框架可以验证四路 SPI 链路。本次测试中，
 SPI2/SPI3/SPI4 完成完整测试矩阵并通过，SPI5 仍存在物理链路或协议接收异常。
+
+## 诊断指令
+
+可以使用脚本自动解析 ELF 中的 `g_fpga_spi_conn_*` 符号地址，然后通过 `HotPlug` 读取 MCU SRAM 中的测试状态并打印最终结果：
+
+```powershell
+cd D:\project\stm32n6\OSC_AWG_LCR
+powershell -ExecutionPolicy Bypass -File scripts\spi_connectivity_diag.ps1
+```
+
+默认读取 `Appli\build\Debug\AWG_OSC_Appli_spi_connectivity.elf`，并在读取前执行一次 `HotPlug -halt`。脚本不会 reset MCU，因此不会清空测试结果。
+
+如果 ELF 路径不同，可以显式指定：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\spi_connectivity_diag.ps1 -Elf Appli\build\Debug\AWG_OSC_Appli.elf
+```
+
+脚本会输出：
+
+- 总体 `PASS/FAIL`、`sample_count`、`pass_mask`、`fail_mask`
+- SPI2/SPI3/SPI4/SPI5 每路的 phase、项目 pass/fail mask、mismatch、期望值/实际值
+- 每路 frame/byte 计数、BRAM 写读 word 数、已验证字节数、response retry
+- CRC/header/length/cmd 主动错误注入计数
+- 失败通道的最后 TX/RX 帧内容
+
+退出码约定：
+
+- `0`：四路 SPI 全部通过，且每路完整项目 mask 全覆盖
+- `2`：任一路 SPI 失败、项目未覆盖、BRAM 验证不足或结果尚未完成
