@@ -45,6 +45,7 @@
 #include "tp_reset.h"
 #include "ad9708_test.h"
 #include "dac8562_test.h"
+#include "fpga_spi_connectivity_test.h"
 #include "fpga_spi_loopback.h"
 #include "tx_api.h"
 /* USER CODE END Includes */
@@ -77,6 +78,10 @@
 /* USER CODE BEGIN PM */
 #ifndef FPGA_SPI_GPDMA_STARTUP_TEST
 #define FPGA_SPI_GPDMA_STARTUP_TEST 0
+#endif
+
+#ifndef FPGA_SPI_CONNECTIVITY_STARTUP_TEST
+#define FPGA_SPI_CONNECTIVITY_STARTUP_TEST 0
 #endif
 
 #ifndef DAC8562_CLOSED_LOOP_STARTUP_TEST
@@ -207,6 +212,9 @@ int main(void)
 
 #if FPGA_SPI_GPDMA_STARTUP_TEST
   fpga_spi_gpdma_startup_test();
+#endif
+#if FPGA_SPI_CONNECTIVITY_STARTUP_TEST
+  fpga_spi_connectivity_init();
 #endif
 #if DAC8562_CLOSED_LOOP_STARTUP_TEST
   dac8562_closed_loop_startup_test();
