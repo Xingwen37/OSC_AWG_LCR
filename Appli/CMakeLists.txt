@@ -23,7 +23,7 @@ set(FPGA_SPI_GPDMA_STARTUP_TEST 0 CACHE STRING "Run FPGA SPI/GPDMA startup test"
 set(FPGA_SPI_CONNECTIVITY_STARTUP_TEST 0 CACHE STRING "Run retained SPI2/SPI3/SPI4/SPI5 FPGA connectivity startup test")
 set(DAC8562_CLOSED_LOOP_STARTUP_TEST 0 CACHE STRING "Run DAC8562 FPGA register closed-loop startup test")
 set(AD9708_FULL_STARTUP_TEST 0 CACHE STRING "Run AD9708 SPI4/SPI5 full startup test")
-set(AD9708_SCOPE_SWEEP_TEST 0 CACHE STRING "Run AD9708 SPI4 scope sweep test")
+set(AD9708_SCOPE_SWEEP_TEST 0 CACHE STRING "Run AD9708 SPI4/SPI5 split scope sweep test")
 
 # Enable compile command to ease indexing with e.g. clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)

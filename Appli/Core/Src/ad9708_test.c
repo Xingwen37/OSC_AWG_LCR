@@ -221,7 +221,14 @@ static int verify_internal_shape(ad9708_bus_t *bus,
   return 1;
 }
 
-static int verify_internal_matrix(ad9708_bus_t *bus)
+static ad9708_bus_t *bus_for_channel(ad9708_bus_t *spi4,
+                                     ad9708_bus_t *spi5,
+                                     ad9708_channel_id_t channel)
+{
+  return (channel == AD9708_CH1) ? spi4 : spi5;
+}
+
+static int verify_internal_matrix(ad9708_bus_t *spi4, ad9708_bus_t *spi5)
 {
   static const ad9708_point_count_t point_counts[] = {
     AD9708_POINTS_16, AD9708_POINTS_64, AD9708_POINTS_256,
@@ -248,12 +255,14 @@ static int verify_internal_matrix(ad9708_bus_t *bus)
                                                      100000UL, config.point_count);
         g_ad9708_test_phase = phase;
         g_ad9708_test_case_count++;
-        if (!expect_ok(ad9708_configure_channel(bus, (ad9708_channel_id_t)channel, &config),
+        ad9708_channel_id_t channel_id = (ad9708_channel_id_t)channel;
+        ad9708_bus_t *bus = bus_for_channel(spi4, spi5, channel_id);
+        if (!expect_ok(ad9708_configure_channel(bus, channel_id, &config),
                        phase + 1UL) ||
-            !verify_config_readback(bus, (ad9708_channel_id_t)channel, &config, phase + 0x20UL) ||
-            !expect_ok(ad9708_generate(bus, (ad9708_channel_id_t)channel), phase + 2UL) ||
+            !verify_config_readback(bus, channel_id, &config, phase + 0x20UL) ||
+            !expect_ok(ad9708_generate(bus, channel_id), phase + 2UL) ||
             !expect_ok(ad9708_wait_not_busy(bus, 500U), phase + 3UL) ||
-            !verify_internal_shape(bus, (ad9708_channel_id_t)channel,
+            !verify_internal_shape(bus, channel_id,
                                    (ad9708_waveform_t)waveform, config.point_count,
                                    phase + 0x40UL))
         {
@@ -266,7 +275,7 @@ static int verify_internal_matrix(ad9708_bus_t *bus)
   return 1;
 }
 
-static int configure_external_lengths(ad9708_bus_t *bus)
+static int configure_external_lengths(ad9708_bus_t *spi4, ad9708_bus_t *spi5)
 {
   ad9708_channel_config_t config;
 
@@ -277,12 +286,12 @@ static int configure_external_lengths(ad9708_bus_t *bus)
   config.duty = 128U;
   config.step_q16 = 0x00010000UL;
   config.point_count = AD9708_POINTS_16;
-  if (!expect_ok(ad9708_configure_channel(bus, AD9708_CH1, &config), 0x050001UL))
+  if (!expect_ok(ad9708_configure_channel(spi4, AD9708_CH1, &config), 0x050001UL))
   {
     return 0;
   }
   config.point_count = AD9708_POINTS_64;
-  return expect_ok(ad9708_configure_channel(bus, AD9708_CH2, &config), 0x050002UL);
+  return expect_ok(ad9708_configure_channel(spi5, AD9708_CH2, &config), 0x050002UL);
 }
 
 static int verify_driver_validation(ad9708_bus_t *bus)
@@ -369,7 +378,7 @@ static int verify_rtl_invalid_points(ad9708_bus_t *bus)
   return 1;
 }
 
-static int configure_generate_pair(ad9708_bus_t *bus)
+static int configure_generate_pair(ad9708_bus_t *spi4, ad9708_bus_t *spi5)
 {
   ad9708_channel_config_t ch1;
   ad9708_channel_config_t ch2;
@@ -389,14 +398,15 @@ static int configure_generate_pair(ad9708_bus_t *bus)
   ch2.phase_offset = 1024U;
 
   g_ad9708_test_phase = 0x0401UL;
-  if (!expect_ok(ad9708_configure_channel(bus, AD9708_CH1, &ch1), 0x040101UL) ||
-      !expect_ok(ad9708_configure_channel(bus, AD9708_CH2, &ch2), 0x040102UL) ||
-      !expect_ok(ad9708_generate(bus, AD9708_CH1), 0x040103UL) ||
-      !expect_ok(ad9708_wait_not_busy(bus, 500U), 0x040104UL) ||
-      !expect_ok(ad9708_generate(bus, AD9708_CH2), 0x040105UL) ||
-      !expect_ok(ad9708_wait_not_busy(bus, 500U), 0x040106UL) ||
-      !expect_ok(ad9708_commit_all(bus), 0x040107UL) ||
-      !expect_ok(ad9708_start(bus), 0x040108UL))
+  if (!expect_ok(ad9708_configure_channel(spi4, AD9708_CH1, &ch1), 0x040101UL) ||
+      !expect_ok(ad9708_configure_channel(spi5, AD9708_CH2, &ch2), 0x040102UL) ||
+      !expect_ok(ad9708_generate(spi4, AD9708_CH1), 0x040103UL) ||
+      !expect_ok(ad9708_wait_not_busy(spi4, 500U), 0x040104UL) ||
+      !expect_ok(ad9708_generate(spi5, AD9708_CH2), 0x040105UL) ||
+      !expect_ok(ad9708_wait_not_busy(spi5, 500U), 0x040106UL) ||
+      !expect_ok(ad9708_commit(spi4, AD9708_CH1), 0x040107UL) ||
+      !expect_ok(ad9708_commit(spi5, AD9708_CH2), 0x040108UL) ||
+      !expect_ok(ad9708_start(spi4), 0x040109UL))
   {
     return 0;
   }
@@ -415,7 +425,8 @@ static ad9708_point_count_t point_count_for_index(uint32_t index)
   return points[index % (sizeof(points) / sizeof(points[0]))];
 }
 
-static int configure_scope_case(ad9708_bus_t *bus,
+static int configure_scope_case(ad9708_bus_t *spi4,
+                                ad9708_bus_t *spi5,
                                 ad9708_waveform_t waveform,
                                 ad9708_point_count_t points,
                                 uint32_t output_hz)
@@ -439,45 +450,51 @@ static int configure_scope_case(ad9708_bus_t *bus,
   }
   for (uint32_t attempt = 0UL; attempt < 10UL; ++attempt)
   {
-    if (ad9708_stop(bus) != HAL_OK)
+    if (ad9708_stop(spi4) != HAL_OK)
     {
       HAL_Delay(50U);
       continue;
     }
     HAL_Delay(10U);
-    if (ad9708_configure_channel(bus, AD9708_CH1, &config) != HAL_OK)
+    if (ad9708_configure_channel(spi4, AD9708_CH1, &config) != HAL_OK)
     {
       HAL_Delay(50U);
       continue;
     }
     HAL_Delay(10U);
-    if (ad9708_configure_channel(bus, AD9708_CH2, &config) != HAL_OK)
+    if (ad9708_configure_channel(spi5, AD9708_CH2, &config) != HAL_OK)
     {
       HAL_Delay(50U);
       continue;
     }
     HAL_Delay(10U);
-    if ((ad9708_generate(bus, AD9708_CH1) != HAL_OK) ||
-        (ad9708_wait_not_busy(bus, 5000U) != HAL_OK))
+    if ((ad9708_generate(spi4, AD9708_CH1) != HAL_OK) ||
+        (ad9708_wait_not_busy(spi4, 5000U) != HAL_OK))
     {
       HAL_Delay(50U);
       continue;
     }
     HAL_Delay(10U);
-    if ((ad9708_generate(bus, AD9708_CH2) != HAL_OK) ||
-        (ad9708_wait_not_busy(bus, 5000U) != HAL_OK))
+    if ((ad9708_generate(spi5, AD9708_CH2) != HAL_OK) ||
+        (ad9708_wait_not_busy(spi5, 5000U) != HAL_OK))
     {
       HAL_Delay(50U);
       continue;
     }
     HAL_Delay(10U);
-    if (ad9708_commit_all(bus) != HAL_OK)
+    if (ad9708_commit(spi4, AD9708_CH1) != HAL_OK)
     {
       HAL_Delay(50U);
       continue;
     }
     HAL_Delay(10U);
-    if (ad9708_start(bus) == HAL_OK)
+    if (ad9708_commit(spi5, AD9708_CH2) != HAL_OK)
+    {
+      HAL_Delay(50U);
+      continue;
+    }
+    HAL_Delay(10U);
+    if (ad9708_start(spi4) == HAL_OK)
     {
       return 1;
     }
@@ -489,6 +506,7 @@ static int configure_scope_case(ad9708_bus_t *bus,
 void ad9708_scope_sweep_test(void)
 {
   ad9708_bus_t spi4;
+  ad9708_bus_t spi5;
   const uint32_t dwell_ms = 2200UL;
   const uint32_t output_hz = 100000UL;
 
@@ -499,8 +517,17 @@ void ad9708_scope_sweep_test(void)
   g_ad9708_test_case_count = 0UL;
   g_ad9708_test_pass_count = 0UL;
 
+  if (!expect_ok(ad9708_bus_init(&spi5, AD9708_BUS_SPI5,
+                                 &g_ad9708_test_last_hal_status), 0xA0000102UL))
+  {
+    return;
+  }
   if (!expect_ok(ad9708_bus_init(&spi4, AD9708_BUS_SPI4,
                                  &g_ad9708_test_last_hal_status), 0xA0000101UL))
+  {
+    return;
+  }
+  if (!verify_id_version(&spi5, 0xA0000300UL))
   {
     return;
   }
@@ -521,7 +548,7 @@ void ad9708_scope_sweep_test(void)
                          ((point_index & 0xFUL) << 8);
         g_ad9708_test_phase = phase;
         g_ad9708_test_case_count++;
-        if (!configure_scope_case(&spi4, (ad9708_waveform_t)waveform,
+        if (!configure_scope_case(&spi4, &spi5, (ad9708_waveform_t)waveform,
                                   points, output_hz))
         {
           g_ad9708_test_error = phase | 0xEEUL;
@@ -537,6 +564,7 @@ void ad9708_scope_sweep_test(void)
 void ad9708_full_startup_test(void)
 {
   ad9708_bus_t spi4;
+  ad9708_bus_t spi5;
 
   g_ad9708_test_phase = 0x0001UL;
   g_ad9708_test_error = 0UL;
@@ -545,21 +573,27 @@ void ad9708_full_startup_test(void)
   g_ad9708_test_case_count = 0UL;
   g_ad9708_test_pass_count = 0UL;
 
+  if (!expect_ok(ad9708_bus_init(&spi5, AD9708_BUS_SPI5,
+                                 &g_ad9708_test_last_hal_status), 0x000102UL))
+  {
+    return;
+  }
   if (!expect_ok(ad9708_bus_init(&spi4, AD9708_BUS_SPI4,
                                  &g_ad9708_test_last_hal_status), 0x000101UL))
   {
     return;
   }
 
-  if (!verify_id_version(&spi4, 0x0100UL) ||
+  if (!verify_id_version(&spi5, 0x0200UL) ||
+      !verify_id_version(&spi4, 0x0100UL) ||
       !verify_driver_validation(&spi4) ||
-      !configure_external_lengths(&spi4) ||
+      !configure_external_lengths(&spi4, &spi5) ||
       !verify_table_pattern(&spi4, &spi4, AD9708_CH1, 16U, 0x5AU, 0x030000UL) ||
-      !verify_table_pattern(&spi4, &spi4, AD9708_CH2, 64U, 0xC3U, 0x031000UL) ||
+      !verify_table_pattern(&spi5, &spi5, AD9708_CH2, 64U, 0xC3U, 0x031000UL) ||
       !verify_rtl_invalid_points(&spi4) ||
-      !configure_generate_pair(&spi4) ||
-      !verify_internal_matrix(&spi4) ||
-      !configure_generate_pair(&spi4))
+      !configure_generate_pair(&spi4, &spi5) ||
+      !verify_internal_matrix(&spi4, &spi5) ||
+      !configure_generate_pair(&spi4, &spi5))
   {
     return;
   }

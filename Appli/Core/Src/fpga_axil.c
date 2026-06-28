@@ -36,6 +36,35 @@ static uint8_t s_rx_frame[FPGA_AXIL_MAX_FRAME_LEN] GPDMA_BUFFER;
 
 volatile uint32_t g_fpga_axil_debug[6];
 
+static HAL_StatusTypeDef configure_spi_kernel_clocks(void)
+{
+  static uint8_t configured;
+  RCC_PeriphCLKInitTypeDef clock = {0};
+
+  if (configured != 0U)
+  {
+    return HAL_OK;
+  }
+
+  clock.PeriphClockSelection = RCC_PERIPHCLK_SPI2 | RCC_PERIPHCLK_SPI3 |
+                               RCC_PERIPHCLK_SPI4 | RCC_PERIPHCLK_SPI5;
+  clock.Spi2ClockSelection = RCC_SPI2CLKSOURCE_IC8;
+  clock.Spi3ClockSelection = RCC_SPI3CLKSOURCE_IC8;
+  clock.Spi4ClockSelection = RCC_SPI4CLKSOURCE_IC9;
+  clock.Spi5ClockSelection = RCC_SPI5CLKSOURCE_IC9;
+  clock.ICSelection[RCC_IC8].ClockSelection = RCC_ICCLKSOURCE_PLL2;
+  clock.ICSelection[RCC_IC8].ClockDivider = 8U;
+  clock.ICSelection[RCC_IC9].ClockSelection = RCC_ICCLKSOURCE_PLL2;
+  clock.ICSelection[RCC_IC9].ClockDivider = 16U;
+  if (HAL_RCCEx_PeriphCLKConfig(&clock) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+
+  configured = 1U;
+  return HAL_OK;
+}
+
 static uint32_t crc32_update(uint32_t crc, uint8_t data)
 {
   crc ^= data;
@@ -250,9 +279,18 @@ void fpga_axil_channel_init(fpga_axil_channel_t *ch,
 HAL_StatusTypeDef fpga_axil_configure_spi(SPI_HandleTypeDef *hspi,
                                           volatile uint32_t *last_hal_status)
 {
+  if (configure_spi_kernel_clocks() != HAL_OK)
+  {
+    if (last_hal_status != NULL)
+    {
+      *last_hal_status = HAL_ERROR;
+    }
+    return HAL_ERROR;
+  }
+
   hspi->Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi->Init.CLKPhase = SPI_PHASE_1EDGE;
-  hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_64;
+  hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
   if (HAL_SPI_Init(hspi) == HAL_OK)
   {
     if (last_hal_status != NULL)
