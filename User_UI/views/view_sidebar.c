@@ -13,14 +13,14 @@ lv_obj_t * view_sidebar_navigation_btns[UI_SIDEBAR_COUNT];
 static const char * sidebar_button_labels[UI_SIDEBAR_COUNT] = {
     "OSC",
     "AWG",
-    "DWM"
+    "LCR"
 };
 
 // 导航栏按钮的选中颜色
 static uint32_t sidebar_button_colors[UI_SIDEBAR_COUNT] = {
     UI_OSC_COLOR_CH1,
     UI_AWG_COLOR_CH1,
-    UI_DWM_COLOR_CH1
+    UI_LCR_COLOR_CH1
 };
 
 /**
@@ -47,10 +47,9 @@ static lv_obj_t * view_create_sidebar_button(lv_obj_t * parent, const char * lab
     // 创建按钮标签
     lv_obj_t * btn_label = lv_label_create(btn);
     lv_label_set_text(btn_label, label);
-    lv_label_set_text(btn_label, label);
-    lv_obj_set_style_transform_rotation(btn_label, 900, 0);
-    lv_obj_align(btn_label, LV_ALIGN_LEFT_MID, 7, -10);
-    //lv_obj_center(btn_label);
+    lv_obj_set_width(btn_label, 24);
+    lv_obj_set_style_text_align(btn_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(btn_label);
 
     return btn;
 }
@@ -86,11 +85,11 @@ void view_sidebar_init(lv_obj_t * screen)
         sidebar_button_colors[UI_SIDEBAR_AWG]
     );
 
-    view_sidebar_navigation_btns[UI_SIDEBAR_DWM] = view_create_sidebar_button(
+    view_sidebar_navigation_btns[UI_SIDEBAR_LCR] = view_create_sidebar_button(
         view_sidebar_navigation_root,
-        sidebar_button_labels[UI_SIDEBAR_DWM],
+        sidebar_button_labels[UI_SIDEBAR_LCR],
         236,
-        sidebar_button_colors[UI_SIDEBAR_DWM]
+        sidebar_button_colors[UI_SIDEBAR_LCR]
     );
 
     // 设置初始选中状态
@@ -119,6 +118,7 @@ void view_sidebar_set_selected(ui_sidebar_module_t module)
 
     // 更新所有按钮的样式
     for (int i = 0; i < UI_SIDEBAR_COUNT; i++) {
+        if (!view_sidebar_navigation_btns[i] || !lv_obj_is_valid(view_sidebar_navigation_btns[i])) continue;
         if (i == module) {
             // 选中状态
             lv_obj_set_style_border_color(view_sidebar_navigation_btns[i], lv_color_hex(sidebar_button_colors[i]), 0);
@@ -132,16 +132,5 @@ void view_sidebar_set_selected(ui_sidebar_module_t module)
 }
 
 /* ---------- ui_kernel 模块注册（事件驱动，无周期 update） ---------- */
-static void sidebar_init_cb(lv_obj_t *screen)
-{
-    model_sidebar_init();
-    view_sidebar_init(screen);
-}
-
-UI_MODULE_REGISTER(sidebar) = {
-    .name = "sidebar",
-    .init = sidebar_init_cb,
-    .update = NULL,
-    .event_init = event_init_sidebar,
-    .update_period_ms = 0,
-};
+/* Sidebar is intentionally not registered. OSC/AWG/LCR entry is now handled
+ * by bottom bars, and the old right-side navigation consumed touch area. */

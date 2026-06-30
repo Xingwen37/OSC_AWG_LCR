@@ -1,8 +1,8 @@
 #include "presenter_osc_horizontal_toolbar.h"
 
+#include "bridge/ui_backend_cmd.h"
 #include "data/osc_data.h"
 #include "models/model_osc_horizontal_toolbar.h"
-#include "views/view_osc_numeric_keypad.h"
 #include "views/view_osc_horizontal_toolbar.h"
 #include <stdint.h>
 
@@ -43,7 +43,10 @@ static void time_event_cb(lv_event_t *e)
     int max = (int)(sizeof(s_time_scales) / sizeof(s_time_scales[0])) - 1;
     if (idx < 0) idx = 0;
     if (idx > max) idx = max;
-    osc_data_set_time_scale(s_time_scales[idx]);
+    float scale = s_time_scales[idx];
+    ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_TIME_SCALE,
+                                UI_CH_NONE, 0, scale, 0, 0);
+    osc_data_set_time_scale(scale);
     view_osc_horizontal_toolbar_update(NULL);
 }
 
@@ -55,46 +58,21 @@ static void pos_event_cb(lv_event_t *e)
     float step = osc_data_get_time_scale() / 5.0f;
     float limit = osc_data_get_time_scale() * 5.0f;
     float value = osc_data_get_time_offset() + (float)dir * step;
-    osc_data_set_time_offset(clamp_value(value, limit));
+    value = clamp_value(value, limit);
+    ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_TIME_OFFSET,
+                                UI_CH_NONE, 0, value, 0, 0);
+    osc_data_set_time_offset(value);
     view_osc_horizontal_toolbar_update(NULL);
 }
 
 static void acquire_event_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
-    osc_data_set_acquire_mode((osc_acquire_mode_t)(uintptr_t)lv_event_get_user_data(e));
+    osc_acquire_mode_t mode = (osc_acquire_mode_t)(uintptr_t)lv_event_get_user_data(e);
+    ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_ACQUIRE_MODE,
+                                UI_CH_NONE, 0, 0.0f, (int32_t)mode, (uint32_t)mode);
+    osc_data_set_acquire_mode(mode);
     view_osc_horizontal_toolbar_update(NULL);
-}
-
-static void apply_time_scale(float value)
-{
-    int idx = nearest_time_index(value);
-    osc_data_set_time_scale(s_time_scales[idx]);
-
-    float limit = s_time_scales[idx] * 5.0f;
-    osc_data_set_time_offset(clamp_value(osc_data_get_time_offset(), limit));
-    view_osc_horizontal_toolbar_update(NULL);
-}
-
-static void apply_time_position(float value)
-{
-    float limit = osc_data_get_time_scale() * 5.0f;
-    osc_data_set_time_offset(clamp_value(value, limit));
-    view_osc_horizontal_toolbar_update(NULL);
-}
-
-static void time_value_event_cb(lv_event_t *e)
-{
-    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
-    osc_numeric_keypad_open("Time / div", OSC_NUMERIC_KIND_TIME,
-                            osc_data_get_time_scale(), apply_time_scale);
-}
-
-static void pos_value_event_cb(lv_event_t *e)
-{
-    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
-    osc_numeric_keypad_open("Time Position", OSC_NUMERIC_KIND_TIME,
-                            osc_data_get_time_offset(), apply_time_position);
 }
 
 void presenter_osc_horizontal_toolbar_init(lv_obj_t *parent)
@@ -118,6 +96,4 @@ void event_init_osc_horizontal_toolbar(void)
         lv_obj_add_event_cb(osc_horizontal_btn_acquire[i], acquire_event_cb, LV_EVENT_CLICKED,
                             (void *)(uintptr_t)i);
     }
-    lv_obj_add_event_cb(osc_horizontal_value_time, time_value_event_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_event_cb(osc_horizontal_value_pos, pos_value_event_cb, LV_EVENT_CLICKED, NULL);
 }

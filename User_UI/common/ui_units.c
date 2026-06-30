@@ -8,11 +8,13 @@ static const char *PREFIX_STR[] = {"p", "n", "u", "m", "", "k", "M", "G"};
 static const ui_unit_def_t UNIT_CONFIG[] = {
     [UI_MEAS_TYPE_VOLT]  = { "V",  UI_UNIT_BASE_VOLT },
     [UI_MEAS_TYPE_FREQ]  = { "Hz", UI_UNIT_BASE_FREQ },
-    [UI_MEAS_TYPE_RES]   = { "Ω",  UI_UNIT_BASE_RES },
+    [UI_MEAS_TYPE_RES]   = { "Ohm", UI_UNIT_BASE_RES },
     [UI_MEAS_TYPE_CAP]   = { "F",  UI_UNIT_BASE_CAP },
+    [UI_MEAS_TYPE_IND]   = { "H",  UI_UNIT_BASE_IND },
     [UI_MEAS_TYPE_POWER] = { "W",  UI_UNIT_BASE_POWER },
     [UI_MEAS_TYPE_TIME]  = { "s",  UI_UNIT_BASE_TIME },
     [UI_MEAS_TYPE_PCT]   = { "%",  UI_UNIT_BASE_PCT },
+    [UI_MEAS_TYPE_ANGLE] = { "deg", UI_UNIT_BASE_ANGLE },
 };
 
 // 简单的整数 10 的幂函数，避免引入 math 库庞大的依赖

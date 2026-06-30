@@ -81,6 +81,10 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     AD9708_SCOPE_SWEEP_TEST=${AD9708_SCOPE_SWEEP_TEST}
 )
 
+if(CMAKE_BUILD_TYPE STREQUAL "FastDebug")
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE DEBUG)
+endif()
+
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
 

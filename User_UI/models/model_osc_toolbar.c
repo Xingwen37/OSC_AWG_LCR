@@ -15,7 +15,7 @@ static bool is_visible = false;
 void model_osc_toolbar_init(void)
 {
     current_option = OSC_TOOLBAR_CURSORS;
-    is_visible = false;
+    is_visible = true;
 }
 
 /**

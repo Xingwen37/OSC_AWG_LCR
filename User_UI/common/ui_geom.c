@@ -14,7 +14,7 @@ float ui_geom_px_to_time(int slider_px, float time_scale, float time_offset)
 float ui_geom_px_to_voltage(int slider_px, float v_scale, float v_offset)
 {
     if (v_scale == 0.0f) v_scale = 1.0f;
-    return (slider_px * 10.0f / OSC_WAVE_AREA_H - 5.0f) / v_scale + v_offset;
+    return (slider_px * 10.0f / OSC_WAVE_AREA_H - 5.0f) * v_scale - v_offset;
 }
 
 /* 时间差 dX(ms) → 频率(Hz)：f = 1000 / dX */

@@ -9,7 +9,7 @@
 #include "ui_conf.h"
 
 #define OSC_WAVE_AREA_W      590
-#define OSC_WAVE_AREA_H      352
+#define OSC_WAVE_AREA_H      420
 #define OSC_GRID_X_STEPS     10
 #define OSC_GRID_Y_STEPS     8
 #define OSC_TEST_DATA_LEN    8192

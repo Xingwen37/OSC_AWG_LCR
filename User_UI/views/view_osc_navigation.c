@@ -8,10 +8,10 @@ lv_obj_t * view_osc_navigation_btns[OSC_TOOLBAR_COUNT];
 
 // 示波器导航栏按钮的标签文本
 static const char * osc_nav_button_labels[OSC_TOOLBAR_COUNT] = {
-    "Vertical",
-    "Horizontal",
-    "Trigger",
-    "Cursors"
+    "V\nE\nR\nT",
+    "H\nO\nR\nZ",
+    "T\nR\nI\nG",
+    "C\nU\nR\nS"
 };
 
 /**
@@ -33,13 +33,16 @@ static lv_obj_t * view_create_osc_nav_button(lv_obj_t * parent, const char * lab
     lv_obj_set_style_pad_all(btn, 5, 0);
     lv_obj_align(btn, LV_ALIGN_TOP_MID, 0, y_pos);
     lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
 
     // 创建按钮标签
     lv_obj_t * btn_label = lv_label_create(btn);
     lv_label_set_text(btn_label, label);
+    lv_obj_set_size(btn_label, 24, 54);
+    lv_label_set_long_mode(btn_label, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(btn_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(btn_label, 0, 0);
     lv_obj_center(btn_label);
-    lv_obj_set_style_transform_rotation(btn_label, 900, 0);
-    lv_obj_align(btn_label, LV_ALIGN_LEFT_MID, 15, -20);
 
     return btn;
 }

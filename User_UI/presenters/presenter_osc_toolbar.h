@@ -8,7 +8,6 @@ extern "C" {
 #include "lvgl/lvgl.h"
 #include "../models/model_osc_toolbar.h"
 #include "../views/view_osc_toolbar.h"
-#include "../views/view_osc_navigation.h"
 #include "../models/model_sidebar.h"
 
 // 初始化示波器导航栏事件处理

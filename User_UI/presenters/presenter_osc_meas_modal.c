@@ -1,4 +1,5 @@
 #include "presenter_osc_meas_modal.h"
+#include "bridge/ui_backend_cmd.h"
 #include "data/osc_data.h"
 
 static void meas_setting_modal_meas_setting_modal_btn_close_event_cb(lv_event_t *e)
@@ -61,11 +62,19 @@ static void meas_setting_modal_btn_event_cb(lv_event_t *e)
 
         if (is_enabled)
         {
-            osc_data_set_meas_types(channel_index, current_meas_types & ~mask);
+            uint16_t next = current_meas_types & ~mask;
+            ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_MEAS_TYPES,
+                                        (ui_channel_t)channel_index, 0, 0.0f,
+                                        (int32_t)next, (uint32_t)next);
+            osc_data_set_meas_types(channel_index, next);
         }
         else
         {
-            osc_data_set_meas_types(channel_index, current_meas_types | mask);
+            uint16_t next = current_meas_types | mask;
+            ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_MEAS_TYPES,
+                                        (ui_channel_t)channel_index, 0, 0.0f,
+                                        (int32_t)next, (uint32_t)next);
+            osc_data_set_meas_types(channel_index, next);
         }
         break;
     }

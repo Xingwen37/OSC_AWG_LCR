@@ -1,16 +1,14 @@
 #include "presenter_osc_vertical_toolbar.h"
 
+#include "bridge/ui_backend_cmd.h"
 #include "data/osc_data.h"
 #include "models/model_osc_vertical_toolbar.h"
-#include "views/view_osc_numeric_keypad.h"
 #include "views/view_osc_vertical_toolbar.h"
 #include <stdint.h>
 
 static const float s_voltage_scales[] = {
     0.01f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f
 };
-
-static ui_channel_t s_numeric_channel = UI_CH_1;
 
 static float clamp_value(float value, float limit)
 {
@@ -56,7 +54,10 @@ static void scale_event_cb(lv_event_t *e)
     int max = (int)(sizeof(s_voltage_scales) / sizeof(s_voltage_scales[0])) - 1;
     if (idx < 0) idx = 0;
     if (idx > max) idx = max;
-    osc_data_set_voltage_scale(ch, s_voltage_scales[idx]);
+    float scale = s_voltage_scales[idx];
+    ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_VOLTAGE_SCALE,
+                                ch, 0, scale, 0, 0);
+    osc_data_set_voltage_scale(ch, scale);
     view_osc_vertical_toolbar_update(NULL);
 }
 
@@ -69,7 +70,10 @@ static void offset_event_cb(lv_event_t *e)
     float step = osc_data_get_voltage_scale(ch) / 5.0f;
     float limit = osc_data_get_voltage_scale(ch) * 5.0f;
     float value = osc_data_get_voltage_offset(ch) + (float)dir * step;
-    osc_data_set_voltage_offset(ch, clamp_value(value, limit));
+    value = clamp_value(value, limit);
+    ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_VOLTAGE_OFFSET,
+                                ch, 0, value, 0, 0);
+    osc_data_set_voltage_offset(ch, value);
     view_osc_vertical_toolbar_update(NULL);
 }
 
@@ -77,42 +81,11 @@ static void coupling_event_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
     ui_channel_t ch = selected_channel_or_default();
-    osc_data_set_coupling(ch, (osc_coupling_t)(uintptr_t)lv_event_get_user_data(e));
+    osc_coupling_t coupling = (osc_coupling_t)(uintptr_t)lv_event_get_user_data(e);
+    ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_COUPLING,
+                                ch, 0, 0.0f, (int32_t)coupling, (uint32_t)coupling);
+    osc_data_set_coupling(ch, coupling);
     view_osc_vertical_toolbar_update(NULL);
-}
-
-static void apply_voltage_scale(float value)
-{
-    int idx = nearest_voltage_index(value);
-    osc_data_set_voltage_scale(s_numeric_channel, s_voltage_scales[idx]);
-
-    float limit = s_voltage_scales[idx] * 5.0f;
-    float offset = osc_data_get_voltage_offset(s_numeric_channel);
-    osc_data_set_voltage_offset(s_numeric_channel, clamp_value(offset, limit));
-    view_osc_vertical_toolbar_update(NULL);
-}
-
-static void apply_voltage_offset(float value)
-{
-    float limit = osc_data_get_voltage_scale(s_numeric_channel) * 5.0f;
-    osc_data_set_voltage_offset(s_numeric_channel, clamp_value(value, limit));
-    view_osc_vertical_toolbar_update(NULL);
-}
-
-static void scale_value_event_cb(lv_event_t *e)
-{
-    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
-    s_numeric_channel = selected_channel_or_default();
-    osc_numeric_keypad_open("Voltage Scale", OSC_NUMERIC_KIND_VOLTAGE,
-                            osc_data_get_voltage_scale(s_numeric_channel), apply_voltage_scale);
-}
-
-static void offset_value_event_cb(lv_event_t *e)
-{
-    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
-    s_numeric_channel = selected_channel_or_default();
-    osc_numeric_keypad_open("Voltage Offset", OSC_NUMERIC_KIND_VOLTAGE,
-                            osc_data_get_voltage_offset(s_numeric_channel), apply_voltage_offset);
 }
 
 void presenter_osc_vertical_toolbar_init(lv_obj_t *parent)
@@ -138,6 +111,4 @@ void event_init_osc_vertical_toolbar(void)
         lv_obj_add_event_cb(osc_vertical_btn_coupling[i], coupling_event_cb, LV_EVENT_CLICKED,
                             (void *)(uintptr_t)i);
     }
-    lv_obj_add_event_cb(osc_vertical_value_scale, scale_value_event_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_event_cb(osc_vertical_value_offset, offset_value_event_cb, LV_EVENT_CLICKED, NULL);
 }

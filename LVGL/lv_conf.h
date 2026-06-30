@@ -214,7 +214,7 @@ extern void lv_assert_failed(void);
  * subsets — see CLAUDE.md/docs roadmap. */
 #define LV_FONT_MONTSERRAT_8  0
 #define LV_FONT_MONTSERRAT_10 0
-#define LV_FONT_MONTSERRAT_12 0
+#define LV_FONT_MONTSERRAT_12 1
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_16 1
 #define LV_FONT_MONTSERRAT_18 0
@@ -394,10 +394,10 @@ extern void lv_assert_failed(void);
 
 #define LV_USE_SNAPSHOT 0
 
-#define LV_USE_SYSMON   1
+#define LV_USE_SYSMON   0
 #if LV_USE_SYSMON
     #define LV_SYSMON_GET_IDLE lv_timer_get_idle
-    #define LV_USE_PERF_MONITOR 1
+    #define LV_USE_PERF_MONITOR 0
     #define LV_USE_MEM_MONITOR  0
 #endif
 

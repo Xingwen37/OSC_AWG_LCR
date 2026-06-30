@@ -60,15 +60,22 @@ Copy-Item -Force Appli\build\Debug\AWG_OSC_Appli.elf Appli\build\Debug\AWG_OSC_A
 
 ## MCU 烧录
 
+Debug RAM 下载默认使用 OpenOCD + GDB,不要再用
+`STM32_Programmer_CLI -w <Debug ELF> -g 0x34000400`。后者在 STM32N6 上可能
+halt 成功但 0% 写 SRAM 失败。通用流程见 `docs/BUILD_AND_FLASH.md` 的
+"加载到 RAM 运行(Debug)"。
+
 ```powershell
 cd D:\project\stm32n6\OSC_AWG_LCR
-STM32_Programmer_CLI -c port=SWD mode=UR -halt -w Appli/build/Debug/AWG_OSC_Appli_spi_connectivity.elf -g 0x34000400
+cmake --build --preset Debug
+# 如果本测试生成的是 Appli/build/Debug/AWG_OSC_Appli_spi_connectivity.elf,
+# 把 BUILD_AND_FLASH.md 中 GDB 命令的 ELF 参数替换为这个文件。
 ```
 
 如果使用普通输出文件名：
 
 ```powershell
-STM32_Programmer_CLI -c port=SWD mode=UR -halt -w Appli/build/Debug/AWG_OSC_Appli.elf -g 0x34000400
+Ctrl+Shift+P -> Tasks: Run Task -> Run from RAM (Debug)
 ```
 
 ## 结果变量

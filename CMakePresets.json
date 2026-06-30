@@ -18,6 +18,16 @@
             }
         },
         {
+            "name": "FastDebug",
+            "inherits": "default",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "FastDebug",
+                "CMAKE_C_FLAGS_FASTDEBUG": "-O2 -g3",
+                "CMAKE_CXX_FLAGS_FASTDEBUG": "-O2 -g3",
+                "CMAKE_ASM_FLAGS_FASTDEBUG": "-g3"
+            }
+        },
+        {
             "name": "Release",
             "inherits": "default",
             "cacheVariables": {
@@ -29,6 +39,10 @@
         {
             "name": "Debug",
             "configurePreset": "Debug"
+        },
+        {
+            "name": "FastDebug",
+            "configurePreset": "FastDebug"
         },
         {
             "name": "Release",

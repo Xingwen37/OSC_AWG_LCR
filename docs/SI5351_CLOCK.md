@@ -63,11 +63,16 @@ capture was written to:
 ## Startup test hook
 
 `Appli/ThreadX/App/app_threadx.c` contains the SI5351 startup test used by the
-FPGA AD/DA external-clock build:
+FPGA AD/DA external-clock build. It is disabled by default because SI5351 and
+the capacitive touchscreen share `PD14/PD4`; enabling the startup probe
+reconfigures those pins back to I2C2 and breaks GUI touch input.
 
 ```c
-#define SI5351_ENABLE_FPGA_CLK_TEST 1
+#define SI5351_ENABLE_FPGA_CLK_TEST 0
 ```
+
+Only set it to `1` for dedicated FPGA clock tests where touch input is not
+needed, or after the SI5351/touch bus ownership has been redesigned.
 
 The current AD/DA bring-up frequencies are:
 

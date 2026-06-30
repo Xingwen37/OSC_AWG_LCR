@@ -3,8 +3,8 @@
   "tasks": [
     {
       "label": "Build Debug",
-      "type": "shell",
-      "command": "cmake",
+      "type": "process",
+      "command": "D:/ST/STM32CubeCLT_1.21.0/CMake/bin/cmake.exe",
       "args": ["--build", "--preset", "Debug"],
       "group": {
         "kind": "build",
@@ -18,9 +18,22 @@
       }
     },
     {
+      "label": "Build FastDebug",
+      "type": "process",
+      "command": "D:/ST/STM32CubeCLT_1.21.0/CMake/bin/cmake.exe",
+      "args": ["--build", "--preset", "FastDebug"],
+      "group": "build",
+      "problemMatcher": ["$gcc"],
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;D:/ST/STM32CubeCLT_1.21.0/Ninja/bin;D:/ST/STM32CubeCLT_1.21.0/CMake/bin;${env:PATH}"
+        }
+      }
+    },
+    {
       "label": "Build Release",
-      "type": "shell",
-      "command": "cmake",
+      "type": "process",
+      "command": "D:/ST/STM32CubeCLT_1.21.0/CMake/bin/cmake.exe",
       "args": ["--build", "--preset", "Release"],
       "group": "build",
       "problemMatcher": ["$gcc"],
@@ -32,8 +45,8 @@
     },
     {
       "label": "Configure Debug",
-      "type": "shell",
-      "command": "cmake",
+      "type": "process",
+      "command": "D:/ST/STM32CubeCLT_1.21.0/CMake/bin/cmake.exe",
       "args": ["--preset", "Debug"],
       "problemMatcher": [],
       "options": {
@@ -44,8 +57,8 @@
     },
     {
       "label": "Configure Release",
-      "type": "shell",
-      "command": "cmake",
+      "type": "process",
+      "command": "D:/ST/STM32CubeCLT_1.21.0/CMake/bin/cmake.exe",
       "args": ["--preset", "Release"],
       "problemMatcher": [],
       "options": {
@@ -56,8 +69,8 @@
     },
     {
       "label": "Clean",
-      "type": "shell",
-      "command": "cmake",
+      "type": "process",
+      "command": "D:/ST/STM32CubeCLT_1.21.0/CMake/bin/cmake.exe",
       "args": ["--build", "--preset", "Debug", "--target", "clean"],
       "problemMatcher": [],
       "options": {
@@ -68,14 +81,14 @@
     },
     {
       "label": "Run from RAM (Debug)",
-      "detail": "构建 Debug 版本并加载到内部 RAM 立即运行(Development boot 模式,免烧录)",
-      "type": "shell",
-      "command": "STM32_Programmer_CLI",
+      "detail": "构建 Debug 版本并通过 OpenOCD+GDB 加载到内部 RAM 立即运行(Development boot 模式,免烧录)",
+      "type": "process",
+      "command": "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
       "args": [
-        "-c", "port=SWD", "mode=UR",
-        "-halt",
-        "-w", "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
-        "-g", "0x34000400"
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-Command",
+        "$env:PATH = 'D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;' + $env:PATH; $openocd = Start-Process -FilePath '${workspaceFolder}/tools/xpack-openocd-0.12.0-7/bin/openocd.exe' -ArgumentList '-f interface/stlink.cfg -f target/stm32n6x.cfg -c \"gdb_port 3333\" -c \"telnet_port disabled\" -c \"tcl_port disabled\" -l openocd-run-from-ram.log' -WorkingDirectory '${workspaceFolder}' -PassThru -WindowStyle Hidden; Start-Sleep -Seconds 3; try { arm-none-eabi-gdb '${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf' --batch -ex 'target extended-remote localhost:3333' -ex 'monitor reset halt' -ex 'monitor gdb breakpoint_override hard' -ex 'load' -ex 'set $sp = *((unsigned long*)0x34000400)' -ex 'set $pc = *((unsigned long*)0x34000404)' -ex 'monitor resume' -ex 'disconnect' -ex 'quit'; $code = $LASTEXITCODE } finally { if ($openocd -and -not $openocd.HasExited) { Stop-Process -Id $openocd.Id -Force } }; exit $code"
       ],
       "dependsOn": "Build Debug",
       "problemMatcher": [],
@@ -86,7 +99,31 @@
       },
       "options": {
         "env": {
-          "PATH": "D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;${env:PATH}"
+        }
+      }
+    },
+    {
+      "label": "Run from RAM (FastDebug)",
+      "detail": "Build FastDebug and load it to internal RAM via OpenOCD+GDB for FPS testing.",
+      "type": "process",
+      "command": "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-Command",
+        "$env:PATH = 'D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;' + $env:PATH; $openocd = Start-Process -FilePath '${workspaceFolder}/tools/xpack-openocd-0.12.0-7/bin/openocd.exe' -ArgumentList '-f interface/stlink.cfg -f target/stm32n6x.cfg -c \"gdb_port 3333\" -c \"telnet_port disabled\" -c \"tcl_port disabled\" -l openocd-run-from-ram.log' -WorkingDirectory '${workspaceFolder}' -PassThru -WindowStyle Hidden; Start-Sleep -Seconds 3; try { arm-none-eabi-gdb '${workspaceFolder}/Appli/build/FastDebug/AWG_OSC_Appli.elf' --batch -ex 'target extended-remote localhost:3333' -ex 'monitor reset halt' -ex 'monitor gdb breakpoint_override hard' -ex 'load' -ex 'set $sp = *((unsigned long*)0x34000400)' -ex 'set $pc = *((unsigned long*)0x34000404)' -ex 'monitor resume' -ex 'disconnect' -ex 'quit'; $code = $LASTEXITCODE } finally { if ($openocd -and -not $openocd.HasExited) { Stop-Process -Id $openocd.Id -Force } }; exit $code"
+      ],
+      "dependsOn": "Build FastDebug",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "options": {
+        "env": {
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;${env:PATH}"
         }
       }
     },
@@ -94,7 +131,7 @@
       "label": "Sign Release",
       "detail": "ELF -> BIN -> 加 STM32N6 v2.3 header (ssbl, no-key, align)",
       "type": "process",
-      "command": "powershell",
+      "command": "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
       "args": [
         "-NoProfile",
         "-Command",

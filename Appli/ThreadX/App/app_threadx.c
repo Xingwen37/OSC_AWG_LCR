@@ -9,8 +9,14 @@
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
 #define GUI_THREAD_PRIORITY     5
 #define TEST_THREAD_STACK_SIZE  2048
+#ifndef FPGA_SPI_LOOPBACK_IN_GUI_THREAD
+#define FPGA_SPI_LOOPBACK_IN_GUI_THREAD 0
+#endif
 #ifndef SI5351_ENABLE_FPGA_CLK_TEST
-#define SI5351_ENABLE_FPGA_CLK_TEST 1
+/* SI5351 and capacitive touch currently share PD14/PD4. Keep the SI5351
+ * startup probe disabled by default so the worker thread does not reconfigure
+ * those pins away from the touch controller during GUI bring-up. */
+#define SI5351_ENABLE_FPGA_CLK_TEST 0
 #endif
 #define SI5351_TEST_CLK0_FREQ_HZ    50000000UL
 #define SI5351_TEST_CLK1_FREQ_HZ    50000000UL
@@ -114,13 +120,17 @@ UINT app_threadx_init(VOID *memory_ptr)
 static VOID gui_thread_entry(ULONG id)
 {
     TX_PARAMETER_NOT_USED(id);
+#if FPGA_SPI_LOOPBACK_IN_GUI_THREAD
     fpga_spi_loopback_init();
+#endif
 
     while (1)
     {
         g_threadx_gui_ticks++;
+#if FPGA_SPI_LOOPBACK_IN_GUI_THREAD
         fpga_spi_loopback_selftest();
-        lv_timer_handler();
+#endif
+        lv_timer_handler_run_in_period(5);
         tx_thread_sleep(1);
     }
 }

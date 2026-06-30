@@ -31,17 +31,56 @@
  * Default linkage places these in .bss inside internal RAM (no .EXTRAM
  * attribute), which is exactly what we want for fast CPU access.
  * 32-byte alignment so SCB_CleanDCache_by_Addr operates on whole cache lines. */
-#define LVGL_PARTIAL_HEIGHT  48u
+#define LVGL_PARTIAL_HEIGHT  160u
 #define LVGL_PARTIAL_PIXELS  (800u * LVGL_PARTIAL_HEIGHT)
 #define LVGL_PARTIAL_BYTES   (LVGL_PARTIAL_PIXELS * sizeof(uint16_t))
 
 static uint16_t partial_buf_a[LVGL_PARTIAL_PIXELS] __attribute__((aligned(32)));
 static uint16_t partial_buf_b[LVGL_PARTIAL_PIXELS] __attribute__((aligned(32)));
 
+volatile uint32_t g_lvgl_flush_count;
+volatile uint32_t g_lvgl_frame_count;
+volatile uint32_t g_lvgl_last_fps;
+volatile uint32_t g_lvgl_last_flushes_per_s;
+volatile uint32_t g_lvgl_last_pixels_per_s;
+
 /* 当前正在 flush 的 disp,TC 回调用它调 lv_display_flush_ready.
  * LVGL 一次只对一个 disp 走 flush_cb,且 LVGL 等 flush_ready 才发下一片,
  * 所以单变量足够,无需队列. */
 static lv_display_t * s_active_disp;
+
+static void perf_note_flush(lv_display_t * disp, uint32_t pixels)
+{
+    static uint32_t s_window_start_ms;
+    static uint32_t s_window_frames;
+    static uint32_t s_window_flushes;
+    static uint32_t s_window_pixels;
+
+    uint32_t now = lv_tick_get();
+    if (s_window_start_ms == 0U) {
+        s_window_start_ms = now;
+    }
+
+    g_lvgl_flush_count++;
+    s_window_flushes++;
+    s_window_pixels += pixels;
+
+    if (lv_display_flush_is_last(disp)) {
+        g_lvgl_frame_count++;
+        s_window_frames++;
+    }
+
+    uint32_t elapsed = now - s_window_start_ms;
+    if (elapsed >= 1000U) {
+        g_lvgl_last_fps = (s_window_frames * 1000U) / elapsed;
+        g_lvgl_last_flushes_per_s = (s_window_flushes * 1000U) / elapsed;
+        g_lvgl_last_pixels_per_s = (s_window_pixels * 1000U) / elapsed;
+        s_window_start_ms = now;
+        s_window_frames = 0U;
+        s_window_flushes = 0U;
+        s_window_pixels = 0U;
+    }
+}
 
 static void dma2d_xfer_complete_cb(DMA2D_HandleTypeDef * h)
 {
@@ -56,6 +95,8 @@ static void disp_flush(lv_display_t * disp, const lv_area_t * area, uint8_t * px
     uint32_t w = (uint32_t)(area->x2 - area->x1 + 1);
     uint32_t h = (uint32_t)(area->y2 - area->y1 + 1);
     uint32_t fb_offset_pixels = (uint32_t)area->y1 * rgblcddev.pwidth + (uint32_t)area->x1;
+
+    perf_note_flush(disp, w * h);
 
     /* Partial buffer is in cacheable internal RAM; clean before DMA2D reads.
      * Range = w*h pixels of contiguous data in the partial buffer. */

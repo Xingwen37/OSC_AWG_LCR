@@ -8,7 +8,7 @@ extern "C" {
 #include "ui_conf.h"
 #include "ui_osc_meta.h"
 #include "ui_awg_meta.h"
-#include "ui_dwm_meta.h"
+#include "ui_lcr_meta.h"
 // 单位描述符
 typedef struct {
     const char *unit_symbol; // 单位符号 (V, Hz, Ω, F)

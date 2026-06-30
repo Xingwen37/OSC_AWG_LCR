@@ -8,6 +8,8 @@ void model_osc_bottom_bar_init(void)
      * osc_data_init_once 负责（默认 0 / OSC_MEAS_NONE / false）。
      * selected_channel 仍属老 helper，保持初值为 NONE。 */
     osc_data_set_selected_channel(UI_CH_NONE);
+    osc_data_set_ch_enabled(UI_CH_1, true);
+    osc_data_set_ch_enabled(UI_CH_2, true);
 }
 
 /* model_osc_bottom_bar_update —— 当前 stub.

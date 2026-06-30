@@ -150,9 +150,8 @@ Cortex-Debug 默认的启动序列(`monitor reset halt → load → monitor rese
 ```
 
 **第 7、8 步是核心**:从 vector table(linker script 把它放在 0x34000400)取
-初始 SP 和 Reset_Handler 入口,跟 `STM32_Programmer_CLI -w … -g 0x34000400`
-(`Run from RAM (Debug)` task 用的)同款逻辑。boot ROM 不参与,直接从我们的
-Reset_Handler 接管。
+初始 SP 和 Reset_Handler 入口,跟 **Run from RAM (Debug)** task 的 OpenOCD+GDB
+下载路线同款逻辑。boot ROM 不参与,直接从我们的 Reset_Handler 接管。
 
 **第 2 步 + 第 9 步**:见下面 "硬件断点 vs 软件断点"。
 

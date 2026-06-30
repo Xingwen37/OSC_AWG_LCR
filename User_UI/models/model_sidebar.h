@@ -11,7 +11,7 @@ extern "C" {
 typedef enum {
     UI_SIDEBAR_OSC = 0,
     UI_SIDEBAR_AWG,
-    UI_SIDEBAR_DWM,
+    UI_SIDEBAR_LCR,
     UI_SIDEBAR_COUNT
 } ui_sidebar_module_t;
 

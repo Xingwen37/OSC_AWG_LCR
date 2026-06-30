@@ -1,4 +1,5 @@
 #include "core/ui_kernel.h"
+#include "bridge/ui_backend_cmd.h"
 #include "core/ui_module.h"
 #include "common/ui_conf.h"
 #include "lvgl/lvgl.h"
@@ -31,6 +32,8 @@ static void ui_kernel_run_init(lv_obj_t *screen)
 void ui_kernel_init(void)
 {
     /* 自建主屏幕：UI_COLOR_BG_MAIN 背景，禁用滚动，加载为活动 screen。 */
+    ui_backend_cmd_init();
+
     lv_obj_t *screen = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(screen, lv_color_hex(UI_COLOR_BG_MAIN), 0);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);

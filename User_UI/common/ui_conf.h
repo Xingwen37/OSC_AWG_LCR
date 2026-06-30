@@ -24,8 +24,8 @@ LV_FONT_DECLARE(font_montserrat_14);
 #define UI_AWG_COLOR_CH2            0x3366FF
 #define UI_AWG_COLOR_CH2_DIM        0x002280
 
-#define UI_DWM_COLOR_CH1            0x00E060
-#define UI_DWM_COLOR_CH1_DIM        0x005020
+#define UI_LCR_COLOR_CH1            0x00E060
+#define UI_LCR_COLOR_CH1_DIM        0x005020
 
 #define UI_COLOR_BTN_DIM            0x2F2F3E
 
@@ -48,9 +48,11 @@ typedef enum {
 #define UI_UNIT_BASE_FREQ  UI_UNIT_NONE // 频率默认 Hz
 #define UI_UNIT_BASE_RES   UI_UNIT_NONE // 电阻默认 Ω
 #define UI_UNIT_BASE_CAP   UI_UNIT_NANO // 电容默认 nF
+#define UI_UNIT_BASE_IND   UI_UNIT_MILLI // 电感默认 mH
 #define UI_UNIT_BASE_POWER UI_UNIT_NONE // 功率默认 W
 #define UI_UNIT_BASE_TIME  UI_UNIT_MILLI // 时间默认 s
 #define UI_UNIT_BASE_PCT   UI_UNIT_NONE // 百分比默认 %
+#define UI_UNIT_BASE_ANGLE UI_UNIT_NONE // 相角默认 deg
 
 // 单位前缀索引
 typedef enum {
@@ -70,9 +72,11 @@ typedef enum {
     UI_MEAS_TYPE_FREQ,
     UI_MEAS_TYPE_RES,
     UI_MEAS_TYPE_CAP,
+    UI_MEAS_TYPE_IND,
     UI_MEAS_TYPE_POWER,
     UI_MEAS_TYPE_TIME,
-    UI_MEAS_TYPE_PCT
+    UI_MEAS_TYPE_PCT,
+    UI_MEAS_TYPE_ANGLE
 } ui_meas_type_t;
 
 #endif

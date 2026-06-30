@@ -16,6 +16,12 @@ static bool touchpad_is_pressed(void);
 
 lv_indev_t * indev_touchpad;
 
+volatile uint32_t g_touch_read_count;
+volatile uint32_t g_touch_pressed;
+volatile uint32_t g_touch_last_x;
+volatile uint32_t g_touch_last_y;
+volatile uint32_t g_touch_last_sta;
+
 void lv_port_indev_init(void)
 {
     /* Bring up the touch IC. tp_init dispatches by rgblcddev.id detected
@@ -39,17 +45,24 @@ static void touchpad_read(lv_indev_t * indev_drv, lv_indev_data_t * data)
     static lv_coord_t last_y = 0;
     (void)indev_drv;
 
+    g_touch_read_count++;
     if (touchpad_is_pressed()) {
         last_x = tp_dev.x[0];
         last_y = tp_dev.y[0];
         data->point.x = last_x;
         data->point.y = last_y;
         data->state   = LV_INDEV_STATE_PR;
+        g_touch_pressed = 1;
     } else {
         data->point.x = last_x;
         data->point.y = last_y;
         data->state   = LV_INDEV_STATE_REL;
+        g_touch_pressed = 0;
     }
+
+    g_touch_last_x = (uint32_t)last_x;
+    g_touch_last_y = (uint32_t)last_y;
+    g_touch_last_sta = tp_dev.sta;
 }
 
 static bool touchpad_is_pressed(void)

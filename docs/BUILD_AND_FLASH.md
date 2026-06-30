@@ -141,14 +141,45 @@ cmake --build --preset Release
 
 ### 加载到 RAM 运行(Debug)
 
+**默认使用 OpenOCD + GDB 下载并启动。** 不再优先使用
+`STM32_Programmer_CLI -w Appli/build/Debug/AWG_OSC_Appli.elf -g 0x34000400`。
+在 STM32N6 上,Programmer 有时能 halt 住核心,但读写 `0x34000400` 内部 SRAM 会 0% 失败
+(`failed to download Sector[0]` / `failed to read the requested memory content`)。
+OpenOCD 的 `stm32n6x.cfg` 会正确处理 N6 的 AP/TrustZone 调试链路,实测能稳定把 ELF
+按 section 写入 RAM,再从 vector table 取 SP/PC 启动。
+
 ```powershell
-STM32_Programmer_CLI -c port=SWD mode=UR -halt `
-  -w Appli/build/Debug/AWG_OSC_Appli.elf `
-  -g 0x34000400
+$openocd = Start-Process `
+  -FilePath "tools/xpack-openocd-0.12.0-7/bin/openocd.exe" `
+  -ArgumentList '-f interface/stlink.cfg -f target/stm32n6x.cfg -c "gdb_port 3333" -c "telnet_port disabled" -c "tcl_port disabled" -l openocd-run-from-ram.log' `
+  -PassThru -WindowStyle Hidden
+
+Start-Sleep -Seconds 3
+try {
+  arm-none-eabi-gdb Appli/build/Debug/AWG_OSC_Appli.elf --batch `
+    -ex "target extended-remote localhost:3333" `
+    -ex "monitor reset halt" `
+    -ex "monitor gdb_breakpoint_override hard" `
+    -ex "load" `
+    -ex 'set $sp = *((unsigned long*)0x34000400)' `
+    -ex 'set $pc = *((unsigned long*)0x34000404)' `
+    -ex "continue&" `
+    -ex "detach" `
+    -ex "quit"
+  $code = $LASTEXITCODE
+} finally {
+  if ($openocd -and -not $openocd.HasExited) {
+    Stop-Process -Id $openocd.Id -Force
+  }
+}
+exit $code
 ```
 
-- `-halt`:**默认就要带**。强制 CPU 暂停到已知干净状态后再加载,避免 `-g` 启动失败。
-- `-g 0x34000400`:让 MCU 从 RAM vector table 启动(默认会从 boot ROM 启动,代码不会跑)。
+- `load`:GDB 按 ELF section 地址写入内部 RAM,不会被 ELF program header 的
+  `0x34000000` 对齐段误导。
+- `set $sp = *((unsigned long*)0x34000400)`:从 RAM vector table 取初始栈指针。
+- `set $pc = *((unsigned long*)0x34000404)`:从 RAM vector table 取 Reset_Handler。
+- `.vscode/tasks.json` 的 **Run from RAM (Debug)** 已经使用这条 OpenOCD+GDB 路线。
 
 ### Release 完整烧录流程
 
@@ -344,19 +375,27 @@ LVGL 端做**:partial buffer 改放内部 RAM(已实施)、把热数据 alloc �
 - 多次 SWD 操作后 ST-LINK 内部状态不一致
 - 上次 `-g` 之后 CPU 进了某种异常状态(WFI、HardFault、TrustZone 锁等)
 
-**教训(已写入 task)**:**RAM 加载默认就要先 `-halt`**,把 CPU 强制暂停到已知干净状态再加载。
-单条命令一气呵成最稳:
+**当前结论**:不要再把 `STM32_Programmer_CLI -w <Debug ELF> -g 0x34000400`
+当作默认 RAM 下载方式。它即使能连上并 halt 住 N6,也可能在访问 `0x34000400`
+内部 SRAM 时 0% 失败:
 
 ```powershell
-# 默认就这么用,不要省略 -halt
-STM32_Programmer_CLI -c port=SWD mode=UR -halt -w <elf> -g 0x34000400
+Error: failed to download  Sector[0]
+Error: failed to read the requested memory content
 ```
 
-`.vscode/tasks.json` 里 **Run from RAM (Debug)** 任务已经默认带 `-halt`。
-**不要为了"看起来简洁"删掉这个参数** —— 之前我们交过这个学费,典型表现是
-"今天能跑明天就不能跑",非常浪费时间。
+**默认修法**:使用上文"加载到 RAM 运行(Debug)"里的 OpenOCD + GDB 流程。GDB 的
+`load` 按 ELF section 写入 RAM,然后显式设置:
 
-**如果加了 `-halt` 还是不工作**,按这个顺序排查:
+```gdb
+set $sp = *((unsigned long*)0x34000400)
+set $pc = *((unsigned long*)0x34000404)
+```
+
+这等价于从 RAM vector table 启动,但比 Programmer 的 `-g 0x34000400` 更稳定。
+`.vscode/tasks.json` 里的 **Run from RAM (Debug)** 也已经切到这条路线。
+
+**如果 OpenOCD + GDB 仍然不能下载或启动**,按这个顺序排查:
 
 1. **完整断电 + 上电循环**:拔 USB → 等几秒 → 重新上电(BOOT 仍在 Development boot)。
    清掉 SoC 内部所有残留状态。`-halt` 也救不了的状态,断电一定能清。

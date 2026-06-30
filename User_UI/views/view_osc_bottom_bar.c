@@ -1,158 +1,159 @@
 #include "view_osc_bottom_bar.h"
-#include "../common/ui_units.h"
+#include "common/ui_osc_meta.h"
 #include "core/ui_module.h"
 #include "data/osc_data.h"
-#include "common/ui_osc_meta.h"  /* osc_get_selected_channel（shared，老 helper） */
 #include "models/model_osc_bottom_bar.h"
+#include <stdio.h>
 
-/* 注册胶水所需：事件绑定由 presenter 提供 */
 extern void event_init_osc_bottom_bar(void);
 
 lv_obj_t *view_osc_bottom_bar[UI_CH_COUNT];
 lv_obj_t *osc_meas_cont[UI_CH_COUNT];
 lv_obj_t *osc_ch_enable_btn[UI_CH_COUNT];
 
-static lv_obj_t *meas_labels[2][OSC_MEAS_BTN_COUNT];
+static lv_obj_t *meas_labels[UI_CH_COUNT][OSC_MEAS_BTN_COUNT];
+static lv_obj_t *osc_ch_title_label[UI_CH_COUNT];
+static lv_obj_t *osc_ch_scale_label[UI_CH_COUNT];
+static lv_obj_t *osc_ch_status_label[UI_CH_COUNT];
 
-lv_obj_t *view_create_bottom_measure_bar(lv_obj_t *parent,ui_channel_t channel_index,const char* ch_name, lv_obj_t *meas_labels[], uint32_t color,uint32_t color_dim , int32_t x, int32_t y)
+static const char *osc_coupling_text(osc_coupling_t coupling)
 {
-    //--- 1. 容器：包裹所有组件 ---
-    lv_obj_t *cont = lv_obj_create(parent);
+    switch (coupling) {
+    case OSC_COUPLING_AC:  return "AC";
+    case OSC_COUPLING_GND: return "GND";
+    case OSC_COUPLING_DC:
+    default:               return "DC";
+    }
+}
+
+static void format_volts(char *buf, size_t len, float value, const char *suffix)
+{
+    float abs_v = value < 0.0f ? -value : value;
+    const char *sign = value < 0.0f ? "-" : "";
+
+    if (abs_v < 1.0f) {
+        snprintf(buf, len, "%s%.0fmV%s", sign, abs_v * 1000.0f, suffix);
+    } else if (abs_v < 10.0f) {
+        snprintf(buf, len, "%s%.2fV%s", sign, abs_v, suffix);
+    } else {
+        snprintf(buf, len, "%s%.0fV%s", sign, abs_v, suffix);
+    }
+}
+
+static void style_channel_tile(lv_obj_t *cont, uint32_t color_dim)
+{
     lv_obj_set_style_bg_color(cont, lv_color_hex(UI_COLOR_BG_PANEL), LV_PART_MAIN);
-
-    lv_obj_set_style_radius(cont, 10, LV_PART_MAIN);
-    lv_obj_set_size(cont, 150, 110);
-    lv_obj_set_style_pad_top(cont, 10, LV_PART_MAIN);
-
+    lv_obj_set_style_radius(cont, 5, LV_PART_MAIN);
     lv_obj_set_style_border_width(cont, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(cont, lv_color_hex(UI_COLOR_BG_PANEL), LV_PART_MAIN);
-
-    lv_obj_set_pos(cont, x, y);
+    lv_obj_set_style_border_color(cont, lv_color_hex(color_dim), LV_PART_MAIN);
+    lv_obj_set_style_pad_all(cont, 6, LV_PART_MAIN);
+    lv_obj_add_flag(cont, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
+}
 
-    lv_obj_set_style_pad_row(cont, 0, 0);
+static lv_obj_t *create_label(lv_obj_t *parent, uint32_t color, const char *text, int32_t x, int32_t y, int32_t w)
+{
+    lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_pos(label, x, y);
+    lv_obj_set_width(label, w);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    lv_obj_set_style_text_font(label, &font_montserrat_14, 0);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+    lv_label_set_text(label, text);
+    lv_obj_add_flag(label, LV_OBJ_FLAG_EVENT_BUBBLE);
+    return label;
+}
 
-    osc_meas_cont[channel_index] = lv_obj_create(cont);
-    lv_obj_set_size(osc_meas_cont[channel_index], 150, 75);
-    lv_obj_align(osc_meas_cont[channel_index], LV_ALIGN_TOP_MID, 0, -8);
-    lv_obj_set_style_pad_top(osc_meas_cont[channel_index], 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(osc_meas_cont[channel_index], 0, 0);
-    lv_obj_set_style_border_width(osc_meas_cont[channel_index], 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(osc_meas_cont[channel_index], lv_color_hex(UI_COLOR_BG_PANEL), LV_PART_MAIN);
-    lv_obj_set_flex_flow(osc_meas_cont[channel_index], LV_FLEX_FLOW_COLUMN);
+lv_obj_t *view_create_bottom_measure_bar(lv_obj_t *parent,
+                                         ui_channel_t channel_index,
+                                         const char *ch_name,
+                                         lv_obj_t *meas_labels[],
+                                         uint32_t color,
+                                         uint32_t color_dim,
+                                         int32_t x,
+                                         int32_t y)
+{
+    lv_obj_t *cont = lv_obj_create(parent);
+    lv_obj_set_size(cont, 150, 52);
+    lv_obj_set_pos(cont, x, y);
+    style_channel_tile(cont, color_dim);
 
-    for (int i = 0; i < OSC_MEAS_BTN_COUNT; i++)
-    {
+    view_osc_bottom_bar[channel_index] = cont;
+    osc_meas_cont[channel_index] = cont;
+    osc_ch_enable_btn[channel_index] = cont;
 
-        meas_labels[i] = lv_label_create(osc_meas_cont[channel_index]);
+    lv_obj_t *accent = lv_obj_create(cont);
+    lv_obj_set_size(accent, 4, 42);
+    lv_obj_align(accent, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_style_bg_color(accent, lv_color_hex(color), LV_PART_MAIN);
+    lv_obj_set_style_border_width(accent, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(accent, 2, LV_PART_MAIN);
+    lv_obj_add_flag(accent, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_remove_flag(accent, LV_OBJ_FLAG_SCROLLABLE);
 
-        // 设置默认样式
-        // lv_obj_set_width(meas_labels[i], LV_PCT(100));
+    osc_ch_title_label[channel_index] = create_label(cont, color, ch_name, 10, 1, 48);
+    osc_ch_scale_label[channel_index] = create_label(cont, 0xF0F0FA, "", 58, 1, 78);
+    osc_ch_status_label[channel_index] = create_label(cont, color, "", 10, 25, 126);
+
+    for (int i = 0; i < OSC_MEAS_BTN_COUNT; i++) {
+        meas_labels[i] = lv_label_create(cont);
         lv_obj_set_style_text_color(meas_labels[i], lv_color_hex(color), 0);
-
-        // 默认先隐藏所有，等待 Presenter 唤醒
         lv_obj_add_flag(meas_labels[i], LV_OBJ_FLAG_HIDDEN);
     }
 
-    osc_ch_enable_btn[channel_index] = lv_obj_create(cont);
-    lv_obj_set_size(osc_ch_enable_btn[channel_index], 140, 27);
-    lv_obj_align(osc_ch_enable_btn[channel_index], LV_ALIGN_BOTTOM_MID, 0, 18);
-    lv_obj_set_style_pad_bottom(osc_ch_enable_btn[channel_index], 0,LV_PART_MAIN );
-    lv_obj_set_style_border_width(osc_ch_enable_btn[channel_index], 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(osc_ch_enable_btn[channel_index], lv_color_hex(UI_COLOR_BG_PANEL), LV_PART_MAIN);
-
-    lv_obj_t * btn_label = lv_label_create(osc_ch_enable_btn[channel_index]);
-    lv_obj_set_style_text_font(btn_label, &lv_font_montserrat_20 , 0);
-    lv_label_set_text(btn_label, ch_name);
-    lv_obj_set_style_text_color(btn_label, lv_color_hex(color_dim), 0);
-    lv_obj_set_style_border_color(cont, lv_color_hex(color_dim), 0);
-    lv_obj_align(btn_label, LV_ALIGN_BOTTOM_MID, 0 ,-2);
     return cont;
 }
 
 void view_osc_bottom_bar_init(lv_obj_t *screen)
 {
-    view_osc_bottom_bar[0] = view_create_bottom_measure_bar(screen,UI_CH_1, "OSC CH1", meas_labels[0], UI_OSC_COLOR_CH1, UI_OSC_COLOR_CH1_DIM, 5, 365);
-    view_osc_bottom_bar[1] = view_create_bottom_measure_bar(screen,UI_CH_2, "OSC CH2", meas_labels[1], UI_OSC_COLOR_CH2, UI_OSC_COLOR_CH2_DIM, 160, 365);
+    view_osc_bottom_bar[UI_CH_1] = view_create_bottom_measure_bar(screen, UI_CH_1, "CH1", meas_labels[UI_CH_1], UI_OSC_COLOR_CH1, UI_OSC_COLOR_CH1_DIM, 5, 423);
+    view_osc_bottom_bar[UI_CH_2] = view_create_bottom_measure_bar(screen, UI_CH_2, "CH2", meas_labels[UI_CH_2], UI_OSC_COLOR_CH2, UI_OSC_COLOR_CH2_DIM, 160, 423);
 }
 
 void view_osc_bottom_bar_update(void)
 {
     static uint32_t s_last_meas_v = 0;
     static uint32_t s_last_sel_v  = 0;
+    static uint32_t s_last_wave_v = 0;
+    static uint32_t s_last_tool_v = 0;
     uint32_t v_meas = osc_data_get_group_version(OSC_GROUP_MEAS);
     uint32_t v_sel  = osc_data_get_group_version(OSC_GROUP_SELECTION);
-    if (v_meas == s_last_meas_v && v_sel == s_last_sel_v) return;
+    uint32_t v_wave = osc_data_get_group_version(OSC_GROUP_WAVE_PARAM);
+    uint32_t v_tool = osc_data_get_group_version(OSC_GROUP_TOOLBAR);
+    if (v_meas == s_last_meas_v && v_sel == s_last_sel_v && v_wave == s_last_wave_v && v_tool == s_last_tool_v) return;
     s_last_meas_v = v_meas;
     s_last_sel_v  = v_sel;
+    s_last_wave_v = v_wave;
+    s_last_tool_v = v_tool;
 
     osc_state_t s;
     osc_data_snapshot(&s);
 
-    if (s.ch_enabled[UI_CH_1] == false && s.ch_enabled[UI_CH_2] == false)
-    {
-        return;
-    }
-
-    /* selected_channel 仍由老 helper 持有（commit 9/10 迁移） */
     ui_channel_t selected_channel = osc_data_get_selected_channel();
-    if (selected_channel < UI_CH_COUNT)
-    {
-        if (s.meas_types[selected_channel] == OSC_MEAS_NONE)
-        {
-            lv_obj_set_style_border_color(view_osc_bottom_bar[selected_channel],
-                                          selected_channel == UI_CH_1 ? lv_color_hex(UI_OSC_COLOR_CH1_DIM) : lv_color_hex(UI_OSC_COLOR_CH2_DIM), 0);
-        }
-        else
-        {
-            lv_obj_set_style_border_color(view_osc_bottom_bar[selected_channel],
-                                          selected_channel == UI_CH_1 ? lv_color_hex(UI_OSC_COLOR_CH1) : lv_color_hex(UI_OSC_COLOR_CH2), 0);
-        }
-    }
+    for (int ch = 0; ch < UI_CH_COUNT; ch++) {
+        uint32_t color = ch == UI_CH_1 ? UI_OSC_COLOR_CH1 : UI_OSC_COLOR_CH2;
+        uint32_t color_dim = ch == UI_CH_1 ? UI_OSC_COLOR_CH1_DIM : UI_OSC_COLOR_CH2_DIM;
+        bool selected = selected_channel == ch;
+        char text[32];
 
-    for (int i = 0; i < OSC_MEAS_BTN_COUNT; i++)
-    {
-        if (s.ch_enabled[UI_CH_1])
-        {
-            if (s.meas_types[UI_CH_1] & OSC_MEAS_META[i].mask)
-            {
-                lv_obj_remove_flag(meas_labels[UI_CH_1][i], LV_OBJ_FLAG_HIDDEN);
-                ui_label_set_val_auto(meas_labels[UI_CH_1][i],
-                                    OSC_MEAS_META[i].measure_type,
-                                    OSC_MEAS_META[i].name,
-                                    s.meas_value[UI_CH_1][i],
-                                    4);
-            }
-            else
-            {
-                lv_obj_add_flag(meas_labels[UI_CH_1][i], LV_OBJ_FLAG_HIDDEN);
-            }
-        }
-        if (s.ch_enabled[UI_CH_2])
-        {
-            if (s.meas_types[UI_CH_2] & OSC_MEAS_META[i].mask)
-            {
-                lv_obj_remove_flag(meas_labels[UI_CH_2][i], LV_OBJ_FLAG_HIDDEN);
-                ui_label_set_val_auto(meas_labels[UI_CH_2][i],
-                                    OSC_MEAS_META[i].measure_type,
-                                    OSC_MEAS_META[i].name,
-                                    s.meas_value[UI_CH_2][i],
-                                    4);
-            }
-            else
-            {
-                lv_obj_add_flag(meas_labels[UI_CH_2][i], LV_OBJ_FLAG_HIDDEN);
-            }
-        }
+        format_volts(text, sizeof(text), s.voltage_scale[ch], "/div");
+        lv_label_set_text(osc_ch_scale_label[ch], text);
+
+        snprintf(text, sizeof(text), "%s  %s", osc_coupling_text(s.coupling[ch]), s.ch_enabled[ch] ? "ON" : "OFF");
+        lv_label_set_text(osc_ch_status_label[ch], text);
+
+        lv_obj_set_style_border_color(view_osc_bottom_bar[ch], lv_color_hex(selected ? color : color_dim), 0);
+        lv_obj_set_style_text_color(osc_ch_title_label[ch], lv_color_hex(s.ch_enabled[ch] ? color : color_dim), 0);
+        lv_obj_set_style_text_color(osc_ch_scale_label[ch], lv_color_hex(s.ch_enabled[ch] ? color : color_dim), 0);
     }
 }
 
-/* ---------- ui_kernel 模块注册 ---------- */
 static void osc_bottom_bar_init_cb(lv_obj_t *screen)
 {
     osc_data_init_once();
     model_osc_bottom_bar_init();
     view_osc_bottom_bar_init(screen);
+    view_osc_bottom_bar_update();
 }
 
 static void osc_bottom_bar_update_cb(void)
