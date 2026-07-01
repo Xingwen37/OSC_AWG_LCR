@@ -81,14 +81,14 @@
     },
     {
       "label": "Run from RAM (Debug)",
-      "detail": "构建 Debug 版本并通过 OpenOCD+GDB 加载到内部 RAM 立即运行(Development boot 模式,免烧录)",
+      "detail": "构建 Debug 版本并通过 STM32_Programmer_CLI 加载到内部 RAM 立即运行(Development boot 模式,免烧录)",
       "type": "process",
-      "command": "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+      "command": "STM32_Programmer_CLI",
       "args": [
-        "-NoProfile",
-        "-ExecutionPolicy", "Bypass",
-        "-Command",
-        "$env:PATH = 'D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;' + $env:PATH; $openocd = Start-Process -FilePath '${workspaceFolder}/tools/xpack-openocd-0.12.0-7/bin/openocd.exe' -ArgumentList '-f interface/stlink.cfg -f target/stm32n6x.cfg -c \"gdb_port 3333\" -c \"telnet_port disabled\" -c \"tcl_port disabled\" -l openocd-run-from-ram.log' -WorkingDirectory '${workspaceFolder}' -PassThru -WindowStyle Hidden; Start-Sleep -Seconds 3; try { arm-none-eabi-gdb '${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf' --batch -ex 'target extended-remote localhost:3333' -ex 'monitor reset halt' -ex 'monitor gdb breakpoint_override hard' -ex 'load' -ex 'set $sp = *((unsigned long*)0x34000400)' -ex 'set $pc = *((unsigned long*)0x34000404)' -ex 'monitor resume' -ex 'disconnect' -ex 'quit'; $code = $LASTEXITCODE } finally { if ($openocd -and -not $openocd.HasExited) { Stop-Process -Id $openocd.Id -Force } }; exit $code"
+        "-c", "port=SWD", "mode=UR",
+        "-halt",
+        "-w", "${workspaceFolder}/Appli/build/Debug/AWG_OSC_Appli.elf",
+        "-g", "0x34000400"
       ],
       "dependsOn": "Build Debug",
       "problemMatcher": [],
@@ -99,20 +99,20 @@
       },
       "options": {
         "env": {
-          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;${env:PATH}"
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"
         }
       }
     },
     {
       "label": "Run from RAM (FastDebug)",
-      "detail": "Build FastDebug and load it to internal RAM via OpenOCD+GDB for FPS testing.",
+      "detail": "Build FastDebug and load it to internal RAM via STM32_Programmer_CLI for FPS testing.",
       "type": "process",
-      "command": "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+      "command": "STM32_Programmer_CLI",
       "args": [
-        "-NoProfile",
-        "-ExecutionPolicy", "Bypass",
-        "-Command",
-        "$env:PATH = 'D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;' + $env:PATH; $openocd = Start-Process -FilePath '${workspaceFolder}/tools/xpack-openocd-0.12.0-7/bin/openocd.exe' -ArgumentList '-f interface/stlink.cfg -f target/stm32n6x.cfg -c \"gdb_port 3333\" -c \"telnet_port disabled\" -c \"tcl_port disabled\" -l openocd-run-from-ram.log' -WorkingDirectory '${workspaceFolder}' -PassThru -WindowStyle Hidden; Start-Sleep -Seconds 3; try { arm-none-eabi-gdb '${workspaceFolder}/Appli/build/FastDebug/AWG_OSC_Appli.elf' --batch -ex 'target extended-remote localhost:3333' -ex 'monitor reset halt' -ex 'monitor gdb breakpoint_override hard' -ex 'load' -ex 'set $sp = *((unsigned long*)0x34000400)' -ex 'set $pc = *((unsigned long*)0x34000404)' -ex 'monitor resume' -ex 'disconnect' -ex 'quit'; $code = $LASTEXITCODE } finally { if ($openocd -and -not $openocd.HasExited) { Stop-Process -Id $openocd.Id -Force } }; exit $code"
+        "-c", "port=SWD", "mode=UR",
+        "-halt",
+        "-w", "${workspaceFolder}/Appli/build/FastDebug/AWG_OSC_Appli.elf",
+        "-g", "0x34000400"
       ],
       "dependsOn": "Build FastDebug",
       "problemMatcher": [],
@@ -123,7 +123,7 @@
       },
       "options": {
         "env": {
-          "PATH": "D:/ST/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin;${env:PATH}"
+          "PATH": "D:/ST/STM32CubeCLT_1.21.0/STM32CubeProgrammer/bin;${env:PATH}"
         }
       }
     },

@@ -3,29 +3,42 @@
 #include "led.h"
 #include "fpga_spi_loopback.h"
 #include "lvgl.h"
+#include "esp8266_tcp_control_demo.h"
+#include "usart.h"
 
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
 #define GUI_THREAD_PRIORITY     5
 #define TEST_THREAD_STACK_SIZE  2048
+#define WIFI_DEMO_THREAD_STACK_SIZE 4096
 #ifndef FPGA_SPI_LOOPBACK_IN_GUI_THREAD
 #define FPGA_SPI_LOOPBACK_IN_GUI_THREAD 0
+#endif
+#ifndef ESP8266_TCP_CONTROL_DEMO
+#define ESP8266_TCP_CONTROL_DEMO 0
 #endif
 #define LED0_THREAD_PRIORITY    10
 #define LED1_THREAD_PRIORITY    11
 #define WORKER_THREAD_PRIORITY  12
 #define MONITOR_THREAD_PRIORITY 13
+#define WIFI_DEMO_THREAD_PRIORITY 14
 
 static TX_THREAD gui_thread;
 static TX_THREAD led0_thread;
 static TX_THREAD led1_thread;
 static TX_THREAD worker_thread;
 static TX_THREAD monitor_thread;
+#if ESP8266_TCP_CONTROL_DEMO
+static TX_THREAD wifi_demo_thread;
+#endif
 
 static VOID gui_thread_entry(ULONG id);
 static VOID led0_thread_entry(ULONG id);
 static VOID led1_thread_entry(ULONG id);
 static VOID worker_thread_entry(ULONG id);
 static VOID monitor_thread_entry(ULONG id);
+#if ESP8266_TCP_CONTROL_DEMO
+static VOID wifi_demo_thread_entry(ULONG id);
+#endif
 static UINT create_thread_from_pool(TX_BYTE_POOL *byte_pool,
                                     TX_THREAD *thread,
                                     CHAR *name,
@@ -41,6 +54,9 @@ volatile ULONG g_threadx_worker_ticks;
 volatile ULONG g_threadx_monitor_ticks;
 volatile ULONG g_threadx_monitor_gui_snapshot;
 volatile ULONG g_threadx_monitor_worker_snapshot;
+#if ESP8266_TCP_CONTROL_DEMO
+volatile ULONG g_threadx_wifi_demo_ticks;
+#endif
 
 UINT app_threadx_init(VOID *memory_ptr)
 {
@@ -67,9 +83,18 @@ UINT app_threadx_init(VOID *memory_ptr)
                                      TEST_THREAD_STACK_SIZE, WORKER_THREAD_PRIORITY);
     if (status != TX_SUCCESS) return status;
 
-    return create_thread_from_pool(byte_pool, &monitor_thread, "Monitor Thread",
-                                   monitor_thread_entry, 0,
-                                   TEST_THREAD_STACK_SIZE, MONITOR_THREAD_PRIORITY);
+    status = create_thread_from_pool(byte_pool, &monitor_thread, "Monitor Thread",
+                                     monitor_thread_entry, 0,
+                                     TEST_THREAD_STACK_SIZE, MONITOR_THREAD_PRIORITY);
+    if (status != TX_SUCCESS) return status;
+#if ESP8266_TCP_CONTROL_DEMO
+    status = create_thread_from_pool(byte_pool, &wifi_demo_thread, "WiFi Demo Thread",
+                                     wifi_demo_thread_entry, 0,
+                                     WIFI_DEMO_THREAD_STACK_SIZE, WIFI_DEMO_THREAD_PRIORITY);
+    if (status != TX_SUCCESS) return status;
+#endif
+
+    return TX_SUCCESS;
 }
 
 static VOID gui_thread_entry(ULONG id)
@@ -137,6 +162,22 @@ static VOID monitor_thread_entry(ULONG id)
         tx_thread_sleep(100);
     }
 }
+
+#if ESP8266_TCP_CONTROL_DEMO
+static VOID wifi_demo_thread_entry(ULONG id)
+{
+    TX_PARAMETER_NOT_USED(id);
+
+    g_threadx_wifi_demo_ticks++;
+    esp8266_tcp_control_demo_run(&huart2);
+
+    while (1)
+    {
+        g_threadx_wifi_demo_ticks++;
+        tx_thread_sleep(100);
+    }
+}
+#endif
 
 static UINT create_thread_from_pool(TX_BYTE_POOL *byte_pool,
                                     TX_THREAD *thread,

@@ -98,6 +98,11 @@ N6 软件断点泄漏陷阱、排错步骤。
 > ⚠️ ST-LINK GDB Server(`STM32CubeCLT 1.21.0` 自带的 7.13.0)在 N6 上**不可用**,
 > 我们走的是 OpenOCD 路线。详见 DEBUG.md 末尾"为什么不用 ST-LINK GDB Server"。
 
+### 流程 D:WiFi TCP 控制 Demo
+
+ESP8266 TCP 控制面 Demo 见 **[WIFI_TCP_CONTROL_DEMO.md](WIFI_TCP_CONTROL_DEMO.md)**。
+推荐 STA 模式,让板子加入现有 WiFi,PC/Codex 保持原网络不变。
+
 ---
 
 ## VS Code Tasks 速查
@@ -141,45 +146,21 @@ cmake --build --preset Release
 
 ### 加载到 RAM 运行(Debug)
 
-**默认使用 OpenOCD + GDB 下载并启动。** 不再优先使用
-`STM32_Programmer_CLI -w Appli/build/Debug/AWG_OSC_Appli.elf -g 0x34000400`。
-在 STM32N6 上,Programmer 有时能 halt 住核心,但读写 `0x34000400` 内部 SRAM 会 0% 失败
-(`failed to download Sector[0]` / `failed to read the requested memory content`)。
-OpenOCD 的 `stm32n6x.cfg` 会正确处理 N6 的 AP/TrustZone 调试链路,实测能稳定把 ELF
-按 section 写入 RAM,再从 vector table 取 SP/PC 启动。
+**默认使用 STM32_Programmer_CLI 下载并启动。** VS Code 的
+**Run from RAM (Debug)** task 会先编译 Debug,再把 ELF 加载到内部 RAM 并从 RAM
+vector table 启动。
 
 ```powershell
-$openocd = Start-Process `
-  -FilePath "tools/xpack-openocd-0.12.0-7/bin/openocd.exe" `
-  -ArgumentList '-f interface/stlink.cfg -f target/stm32n6x.cfg -c "gdb_port 3333" -c "telnet_port disabled" -c "tcl_port disabled" -l openocd-run-from-ram.log' `
-  -PassThru -WindowStyle Hidden
-
-Start-Sleep -Seconds 3
-try {
-  arm-none-eabi-gdb Appli/build/Debug/AWG_OSC_Appli.elf --batch `
-    -ex "target extended-remote localhost:3333" `
-    -ex "monitor reset halt" `
-    -ex "monitor gdb_breakpoint_override hard" `
-    -ex "load" `
-    -ex 'set $sp = *((unsigned long*)0x34000400)' `
-    -ex 'set $pc = *((unsigned long*)0x34000404)' `
-    -ex "continue&" `
-    -ex "detach" `
-    -ex "quit"
-  $code = $LASTEXITCODE
-} finally {
-  if ($openocd -and -not $openocd.HasExited) {
-    Stop-Process -Id $openocd.Id -Force
-  }
-}
-exit $code
+STM32_Programmer_CLI -c port=SWD mode=UR -halt `
+  -w Appli/build/Debug/AWG_OSC_Appli.elf `
+  -g 0x34000400
 ```
 
-- `load`:GDB 按 ELF section 地址写入内部 RAM,不会被 ELF program header 的
-  `0x34000000` 对齐段误导。
-- `set $sp = *((unsigned long*)0x34000400)`:从 RAM vector table 取初始栈指针。
-- `set $pc = *((unsigned long*)0x34000404)`:从 RAM vector table 取 Reset_Handler。
-- `.vscode/tasks.json` 的 **Run from RAM (Debug)** 已经使用这条 OpenOCD+GDB 路线。
+- `-halt`:下载前先把 CPU 拉到已暂停的已知状态。不要省略。
+- `-w <ELF>`:按 ELF section 地址写入内部 RAM。
+- `-g 0x34000400`:从 RAM vector table 启动,而不是回到 boot ROM 默认路径。
+- `.vscode/tasks.json` 的 **Run from RAM (Debug)** 和 **Run from RAM (FastDebug)**
+  都使用这条 STM32_Programmer_CLI 路线。
 
 ### Release 完整烧录流程
 
@@ -375,33 +356,38 @@ LVGL 端做**:partial buffer 改放内部 RAM(已实施)、把热数据 alloc �
 - 多次 SWD 操作后 ST-LINK 内部状态不一致
 - 上次 `-g` 之后 CPU 进了某种异常状态(WFI、HardFault、TrustZone 锁等)
 
-**当前结论**:不要再把 `STM32_Programmer_CLI -w <Debug ELF> -g 0x34000400`
-当作默认 RAM 下载方式。它即使能连上并 halt 住 N6,也可能在访问 `0x34000400`
-内部 SRAM 时 0% 失败:
+**当前结论**:默认仍使用 `STM32_Programmer_CLI -halt -w <Debug ELF> -g 0x34000400`。
+如果这条命令显示成功但程序没有跑,优先怀疑 CPU/ST-LINK 残留状态,先完整断电重上电再试。
+
+偶发失败可能表现为:
 
 ```powershell
 Error: failed to download  Sector[0]
 Error: failed to read the requested memory content
 ```
 
-**默认修法**:使用上文"加载到 RAM 运行(Debug)"里的 OpenOCD + GDB 流程。GDB 的
-`load` 按 ELF section 写入 RAM,然后显式设置:
+或显示 `Start operation achieved successfully` 但 LED/UI 没动。
+
+**默认修法**:
+
+1. 完整断电 + 上电循环:拔 USB → 等几秒 → 重新上电(BOOT 仍在 Development boot)。
+2. 重新运行 VS Code 的 **Run from RAM (Debug)**。
+3. 确认 task 里带了 `-halt`;没有 `-halt` 时 `-g` 启动对上次 SoC 状态很敏感。
+
+**临时备选**:如果 Programmer CLI 仍然不能下载或启动,可以用 OpenOCD + GDB 手动加载:
 
 ```gdb
+target extended-remote localhost:3333
+monitor reset halt
+load
 set $sp = *((unsigned long*)0x34000400)
 set $pc = *((unsigned long*)0x34000404)
+continue
 ```
 
-这等价于从 RAM vector table 启动,但比 Programmer 的 `-g 0x34000400` 更稳定。
-`.vscode/tasks.json` 里的 **Run from RAM (Debug)** 也已经切到这条路线。
+**继续排查**:
 
-**如果 OpenOCD + GDB 仍然不能下载或启动**,按这个顺序排查:
-
-1. **完整断电 + 上电循环**:拔 USB → 等几秒 → 重新上电(BOOT 仍在 Development boot)。
-   清掉 SoC 内部所有残留状态。`-halt` 也救不了的状态,断电一定能清。
-2. **改用 GDB 启动**(GDB 处理 SP/PC/VTOR 比 STM32_Programmer 的 `-g` 更稳),
-   见上面 "ST-LINK GDB Server 启动失败" 的步骤。
-3. **检查烧的是不是正确版本的 ELF**:`arm-none-eabi-readelf -h <elf> | grep "Entry point"`
+1. **检查烧的是不是正确版本的 ELF**:`arm-none-eabi-readelf -h <elf> | grep "Entry point"`
    - Debug ELF entry 应在 `0x34xxxxxx`(内部 RAM)
    - Release ELF entry 应在 `0x70xxxxxx`(外部 Flash)
    如果 Debug ELF entry 在 Flash 区域,或 Release ELF entry 在 RAM 区域,
