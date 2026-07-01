@@ -50,6 +50,7 @@
 #include "fpga_spi_loopback.h"
 #include "tx_api.h"
 #include "esp8266.h"
+#include "esp8266_tcp_server_test.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -104,6 +105,10 @@
 
 #ifndef ESP8266_STARTUP_TEST
 #define ESP8266_STARTUP_TEST 0
+#endif
+
+#ifndef ESP8266_TCP_SERVER_TEST
+#define ESP8266_TCP_SERVER_TEST 0
 #endif
 
 /* USER CODE END PM */
@@ -271,6 +276,9 @@ int main(void)
     g_esp8266_gmr_status = g_esp8266_startup_status;
   }
   g_esp8266_startup_test_done = 1U;
+#endif
+#if ESP8266_TCP_SERVER_TEST
+  esp8266_tcp_server_startup_test(&huart2);
 #endif
 
   /* Kick off touch IC reset pulse NOW so the 100ms settle window overlaps
