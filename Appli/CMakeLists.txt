@@ -24,6 +24,8 @@ set(FPGA_SPI_CONNECTIVITY_STARTUP_TEST 0 CACHE STRING "Run retained SPI2/SPI3/SP
 set(DAC8562_CLOSED_LOOP_STARTUP_TEST 0 CACHE STRING "Run DAC8562 FPGA register closed-loop startup test")
 set(AD9708_FULL_STARTUP_TEST 0 CACHE STRING "Run AD9708 SPI4/SPI5 full startup test")
 set(AD9708_SCOPE_SWEEP_TEST 0 CACHE STRING "Run AD9708 SPI4/SPI5 split scope sweep test")
+set(FS_SDNAND_STARTUP_TEST 0 CACHE STRING "Run SD NAND FatFs startup test")
+set(FS_SDNAND_STARTUP_FORMAT_ON_FAIL 0 CACHE STRING "Format SD NAND when startup test sees no filesystem")
 
 # Enable compile command to ease indexing with e.g. clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
@@ -79,6 +81,8 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     DAC8562_CLOSED_LOOP_STARTUP_TEST=${DAC8562_CLOSED_LOOP_STARTUP_TEST}
     AD9708_FULL_STARTUP_TEST=${AD9708_FULL_STARTUP_TEST}
     AD9708_SCOPE_SWEEP_TEST=${AD9708_SCOPE_SWEEP_TEST}
+    FS_SDNAND_STARTUP_TEST=${FS_SDNAND_STARTUP_TEST}
+    FS_SDNAND_STARTUP_FORMAT_ON_FAIL=${FS_SDNAND_STARTUP_FORMAT_ON_FAIL}
 )
 
 if(CMAKE_BUILD_TYPE STREQUAL "FastDebug")
@@ -110,6 +114,7 @@ set(BSP_MODULES
     TOUCH
     EEPROM
     SI5351
+    SD_NAND
 )
 
 set(BSP_SOURCES "")
@@ -258,6 +263,19 @@ file(GLOB LVGL_PORT_SOURCES CONFIGURE_DEPENDS "${LVGL_PORT_DIR}/*.c")
 set(USER_SHIMS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/UserShims")
 file(GLOB USER_SHIMS_SOURCES CONFIGURE_DEPENDS "${USER_SHIMS_DIR}/*.c")
 
+# FatFs - copied from the Alientek 39_FatFs package into this repository.
+# The project-specific configuration and diskio glue live under Appli/FatFs;
+# the reusable FatFs sources stay under Middlewares/FATFS.
+set(FATFS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/FATFS")
+set(FATFS_APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/FatFs")
+set(FILESYSTEM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/FileSystem")
+file(GLOB FATFS_CORE_SOURCES CONFIGURE_DEPENDS
+     "${FATFS_ROOT}/FatFs/source/*.c")
+file(GLOB FATFS_APP_SOURCES CONFIGURE_DEPENDS
+     "${FATFS_APP_DIR}/*.c")
+file(GLOB FILESYSTEM_SOURCES CONFIGURE_DEPENDS
+     "${FILESYSTEM_DIR}/*.c")
+
 # ThreadX - middleware is vendored under the project root, while project-specific
 # startup/config/app glue lives under Appli/ThreadX and Appli/AZURE_RTOS.
 # SysTick is owned by ThreadX; HAL tick is moved to TIM7 in
@@ -294,6 +312,9 @@ file(GLOB_RECURSE USER_UI_SOURCES CONFIGURE_DEPENDS "${USER_UI_DIR}/*.c")
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${USER_SHIMS_DIR}
+    ${FILESYSTEM_DIR}
+    ${FATFS_APP_DIR}
+    ${FATFS_ROOT}/FatFs/source
     ${LVGL_COMPAT_DIR}
     ${BSP_INCLUDE_DIRS}
     ${LVGL_CONF}
@@ -322,6 +343,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${LVGL_SOURCES}
     ${LVGL_PORT_SOURCES}
     ${USER_SHIMS_SOURCES}
+    ${FATFS_CORE_SOURCES}
+    ${FATFS_APP_SOURCES}
+    ${FILESYSTEM_SOURCES}
     ${THREADX_SOURCES}
     ${USER_UI_SOURCES}
     ${ARM2D_SOURCES}

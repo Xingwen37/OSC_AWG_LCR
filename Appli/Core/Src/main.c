@@ -45,6 +45,7 @@
 #include "tp_reset.h"
 #include "ad9708_test.h"
 #include "dac8562_test.h"
+#include "fs_sdnand_test.h"
 #include "fpga_spi_connectivity_test.h"
 #include "fpga_spi_loopback.h"
 #include "tx_api.h"
@@ -94,6 +95,10 @@
 
 #ifndef AD9708_SCOPE_SWEEP_TEST
 #define AD9708_SCOPE_SWEEP_TEST 0
+#endif
+
+#ifndef FS_SDNAND_STARTUP_TEST
+#define FS_SDNAND_STARTUP_TEST 0
 #endif
 
 /* USER CODE END PM */
@@ -224,6 +229,9 @@ int main(void)
 #endif
 #if AD9708_SCOPE_SWEEP_TEST
   ad9708_scope_sweep_test();
+#endif
+#if FS_SDNAND_STARTUP_TEST
+  fs_sdnand_startup_test();
 #endif
 
   /* Kick off touch IC reset pulse NOW so the 100ms settle window overlaps

@@ -355,8 +355,8 @@ extern void lv_assert_failed(void);
  * 3RD PARTS LIBRARIES
  *====================*/
 
-/* All FS backends off — no SD asset loading wired yet (SDMMC2 is up but
- * FATFS layer not integrated). Re-enable LV_USE_FS_FATFS when needed. */
+/* All FS backends off for now. FatFs is integrated for SD NAND, but LVGL asset
+ * loading still needs an app-level mount policy and path convention. */
 #define LV_USE_FS_STDIO 0
 #define LV_USE_FS_POSIX 0
 #define LV_USE_FS_WIN32 0
