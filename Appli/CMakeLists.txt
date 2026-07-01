@@ -264,8 +264,9 @@ file(GLOB USER_SHIMS_SOURCES CONFIGURE_DEPENDS "${USER_SHIMS_DIR}/*.c")
 
 # FatFs - copied from the Alientek 39_FatFs package into this repository.
 # The project-specific configuration and diskio glue live under Appli/FatFs;
-# the reusable FatFs sources stay under Middlewares/FATFS.
-set(FATFS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/FATFS")
+# the reusable FatFs sources stay under vendor/FATFS so CubeMX regeneration
+# cannot remove them from its generated Middlewares tree.
+set(FATFS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/FATFS")
 set(FATFS_APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/FatFs")
 set(FILESYSTEM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/FileSystem")
 file(GLOB FATFS_CORE_SOURCES CONFIGURE_DEPENDS

@@ -192,6 +192,12 @@ markers** — anything outside those blocks is overwritten on regeneration. The 
 files are also regenerated (header says "Do not modify"); the top-level `CMakeLists.txt` and
 `Appli/CMakeLists.txt` are generated once and are safe to edit.
 
+Do not place hand-copied middleware under `Middlewares/`. CubeMX may delete or rewrite that tree
+during regeneration. Third-party or example-derived middleware that must live in this repository
+belongs under `vendor/` instead; project-specific glue stays under `Appli/`. FatFs follows this
+rule: reusable FatFs sources are in `vendor/FATFS`, while `ffconf.h`, `diskio.c`, and SD NAND
+filesystem wrappers stay under `Appli/FatFs` and `Appli/FileSystem`.
+
 ## Architecture
 
 - **MCU / build mode**: STM32N647 Cortex-M55 with **Helium MVE** SIMD enabled (no `-mfpu=fpv5-d16` —
