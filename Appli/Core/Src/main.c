@@ -49,6 +49,7 @@
 #include "fpga_spi_connectivity_test.h"
 #include "fpga_spi_loopback.h"
 #include "tx_api.h"
+#include "esp8266.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -101,6 +102,10 @@
 #define FS_SDNAND_STARTUP_TEST 0
 #endif
 
+#ifndef ESP8266_STARTUP_TEST
+#define ESP8266_STARTUP_TEST 0
+#endif
+
 /* USER CODE END PM */
 extern DMA_HandleTypeDef handle_GPDMA1_Channel0 ;
 extern DMA_HandleTypeDef handle_GPDMA1_Channel1 ;
@@ -144,6 +149,12 @@ static void ui_kernel_tick_lv_cb(lv_timer_t * t)
 volatile uint32_t g_lvgl_heap_max_used;
 volatile uint32_t g_lvgl_heap_used;
 volatile uint32_t g_lvgl_heap_free;
+volatile esp8266_status_t g_esp8266_startup_status;
+volatile esp8266_status_t g_esp8266_at_status;
+volatile esp8266_status_t g_esp8266_gmr_status;
+volatile uint32_t g_esp8266_startup_test_done;
+volatile uint32_t g_esp8266_gmr_len;
+volatile char g_esp8266_gmr_response[256];
 
 static void lvgl_heap_monitor_cb(lv_timer_t * t)
 {
@@ -232,6 +243,34 @@ int main(void)
 #endif
 #if FS_SDNAND_STARTUP_TEST
   fs_sdnand_startup_test();
+#endif
+#if ESP8266_STARTUP_TEST
+  g_esp8266_startup_test_done = 0U;
+  g_esp8266_startup_status = esp8266_init(&huart2);
+  if (g_esp8266_startup_status == ESP8266_OK)
+  {
+    g_esp8266_at_status = esp8266_at_test(1000U);
+    if (g_esp8266_at_status == ESP8266_OK)
+    {
+      size_t gmr_len = 0U;
+      memset((void *)g_esp8266_gmr_response, 0, sizeof(g_esp8266_gmr_response));
+      g_esp8266_gmr_status = esp8266_send_cmd("AT+GMR", 1000U);
+      if (g_esp8266_gmr_status == ESP8266_OK)
+      {
+        g_esp8266_gmr_status = esp8266_read((uint8_t *)g_esp8266_gmr_response,
+                                            sizeof(g_esp8266_gmr_response) - 1U,
+                                            &gmr_len,
+                                            1500U);
+        g_esp8266_gmr_len = (uint32_t)gmr_len;
+      }
+    }
+  }
+  else
+  {
+    g_esp8266_at_status = g_esp8266_startup_status;
+    g_esp8266_gmr_status = g_esp8266_startup_status;
+  }
+  g_esp8266_startup_test_done = 1U;
 #endif
 
   /* Kick off touch IC reset pulse NOW so the 100ms settle window overlaps
