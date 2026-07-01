@@ -256,10 +256,12 @@ files are also regenerated (header says "Do not modify"); the top-level `CMakeLi
   (vertical/horizontal/trigger/cursors), AWG signal-generator bar + modal, DWM multimeter bar, sidebar
   nav, and measurement modals.
 - **Hardware peripherals in use** (from `.ioc`): LTDC + DMA2D (display), XSPI1 + XSPIM (HyperRAM
-  via Octa SPI), SDMMC2 (SD card), I2C2/I2C4, TIM3, USART1/USART2, SPI2–SPI5 (all master). Named
-  GPIO nets include an external **SI5351** clock generator (`SI5351_SCL` PD14, `SI5351_SDA` PD4 —
-  bit-banged I2C) and a **WIFI** module (`WIFI_EN`, `WIFI_RST`, `WIFI_IO0/IO2`). Two onboard
-  LEDs: **LED0** on PG10, **LED1** on PE10.
+  via Octa SPI), SDMMC2 (SD card), I2C4, TIM3, USART1/USART2, SPI2–SPI5 (all master). PD14/PD4 are
+  owned by the capacitive-touch software I2C bus in `BSP/TOUCH/ctiic.*`; do not initialize I2C2 in
+  the main boot path or reconfigure those pins away from touch. `BSP/SI5351/` is retained only as an
+  archived, disabled driver from an earlier external-clock experiment. Named GPIO nets also include
+  a **WIFI** module (`WIFI_EN`, `WIFI_RST`, `WIFI_IO0/IO2`). Two onboard LEDs: **LED0** on PG10,
+  **LED1** on PE10.
 - **Linker scripts** — selected automatically in `Appli/CMakeLists.txt` based on `CMAKE_BUILD_TYPE`:
   - **Debug** → `STM32N647XX_LRUN_RAMxspi1.ld`: code in internal RAM at `0x34000400`,
     `EXTRAM` region for HyperRAM at `0x90000000`. Used for load-and-run via debugger.

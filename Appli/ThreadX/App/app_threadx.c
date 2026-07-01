@@ -2,9 +2,7 @@
 
 #include "led.h"
 #include "fpga_spi_loopback.h"
-#include "i2c.h"
 #include "lvgl.h"
-#include "si5351.h"
 
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
 #define GUI_THREAD_PRIORITY     5
@@ -12,15 +10,6 @@
 #ifndef FPGA_SPI_LOOPBACK_IN_GUI_THREAD
 #define FPGA_SPI_LOOPBACK_IN_GUI_THREAD 0
 #endif
-#ifndef SI5351_ENABLE_FPGA_CLK_TEST
-/* SI5351 and capacitive touch currently share PD14/PD4. Keep the SI5351
- * startup probe disabled by default so the worker thread does not reconfigure
- * those pins away from the touch controller during GUI bring-up. */
-#define SI5351_ENABLE_FPGA_CLK_TEST 0
-#endif
-#define SI5351_TEST_CLK0_FREQ_HZ    50000000UL
-#define SI5351_TEST_CLK1_FREQ_HZ    50000000UL
-#define SI5351_TEST_CLK2_FREQ_HZ    50000000UL
 #define LED0_THREAD_PRIORITY    10
 #define LED1_THREAD_PRIORITY    11
 #define WORKER_THREAD_PRIORITY  12
@@ -52,40 +41,6 @@ volatile ULONG g_threadx_worker_ticks;
 volatile ULONG g_threadx_monitor_ticks;
 volatile ULONG g_threadx_monitor_gui_snapshot;
 volatile ULONG g_threadx_monitor_worker_snapshot;
-volatile ULONG g_si5351_probe_ticks;
-volatile uint32_t g_si5351_probe_check_status;
-volatile uint32_t g_si5351_probe_read_status;
-volatile uint32_t g_si5351_probe_status_reg;
-volatile uint32_t g_si5351_probe_ready;
-volatile uint32_t g_si5351_probe_revid;
-volatile uint32_t g_si5351_probe_hal_error;
-volatile uint32_t g_si5351_probe_i2c_state;
-volatile uint32_t g_si5351_probe_i2c_mode;
-volatile uint32_t g_si5351_test_init_status;
-volatile uint32_t g_si5351_test_set_freq_status;
-volatile uint32_t g_si5351_test_frequency_hz;
-volatile uint32_t g_si5351_test_oe_ctrl;
-volatile uint32_t g_si5351_test_clk_ctrl_regs;
-volatile uint32_t g_si5351_test_plla_regs[2];
-volatile uint32_t g_si5351_test_ms_regs[6];
-volatile uint32_t g_i2c2_scan_ticks;
-volatile uint32_t g_i2c2_scan_found_count;
-volatile uint32_t g_i2c2_scan_first_addr;
-volatile uint32_t g_i2c2_scan_si5351_found;
-volatile uint32_t g_i2c2_scan_last_error;
-volatile uint32_t g_si5351_bb_ticks;
-volatile uint32_t g_si5351_bb_ack;
-volatile uint32_t g_si5351_bb_sda_after_ack;
-volatile uint32_t g_si5351_bb_read_status;
-volatile uint32_t g_si5351_bb_status_reg;
-volatile uint32_t g_si5351_bb_status_ready;
-volatile uint32_t g_i2c2_probe_isr;
-volatile uint32_t g_i2c2_probe_cr1;
-volatile uint32_t g_i2c2_probe_cr2;
-volatile uint32_t g_i2c2_probe_timingr;
-volatile uint32_t g_i2c2_probe_isr_after_init;
-volatile uint32_t g_i2c2_probe_isr_after_check;
-volatile uint32_t g_i2c2_probe_error_after_check;
 
 UINT app_threadx_init(VOID *memory_ptr)
 {
@@ -163,150 +118,11 @@ static VOID worker_thread_entry(ULONG id)
 {
     TX_PARAMETER_NOT_USED(id);
 
-#if SI5351_ENABLE_FPGA_CLK_TEST
-    tx_thread_sleep(10);
-    HAL_I2C_DeInit(&hi2c2);
-    __HAL_RCC_I2C2_FORCE_RESET();
-    __HAL_RCC_I2C2_RELEASE_RESET();
-    MX_I2C2_Init();
-    g_i2c2_probe_isr_after_init = I2C2->ISR;
-
-    tx_thread_sleep(10);
-    g_si5351_probe_check_status = (uint32_t)si5351_check();
-    if (g_si5351_probe_check_status == SI5351_OK)
-    {
-        g_si5351_test_init_status = (uint32_t)si5351_init();
-        if (g_si5351_test_init_status == SI5351_OK)
-        {
-#if SI5351_ENABLE_FPGA_CLK_TEST
-            g_si5351_test_set_freq_status =
-                (uint32_t)si5351_configure_outputs((const si5351_output_config_t[]) {
-                                                       {
-                                                           .clk = SI5351_CLK0,
-                                                           .freq_hz = SI5351_TEST_CLK0_FREQ_HZ,
-                                                           .drive = SI5351_DRIVE_8MA,
-                                                           .enabled = 1U,
-                                                       },
-                                                       {
-                                                           .clk = SI5351_CLK1,
-                                                           .freq_hz = SI5351_TEST_CLK1_FREQ_HZ,
-                                                           .drive = SI5351_DRIVE_8MA,
-                                                           .enabled = 1U,
-                                                       },
-                                                       {
-                                                           .clk = SI5351_CLK2,
-                                                           .freq_hz = SI5351_TEST_CLK2_FREQ_HZ,
-                                                           .drive = SI5351_DRIVE_8MA,
-                                                           .enabled = 1U,
-                                                       },
-                                                   },
-                                                   3U);
-            if (g_si5351_test_set_freq_status == SI5351_OK)
-            {
-                uint8_t reg;
-                uint8_t value;
-
-                g_si5351_test_frequency_hz = SI5351_TEST_CLK0_FREQ_HZ;
-                if (si5351_read_register(3U, &value) == SI5351_OK)
-                {
-                    g_si5351_test_oe_ctrl = value;
-                }
-                if (si5351_read_register(9U, &value) == SI5351_OK)
-                {
-                    g_si5351_test_oe_ctrl |= (uint32_t)value << 8;
-                }
-                if (si5351_read_register(15U, &value) == SI5351_OK)
-                {
-                    g_si5351_test_oe_ctrl |= (uint32_t)value << 16;
-                }
-                if (si5351_read_register(24U, &value) == SI5351_OK)
-                {
-                    g_si5351_test_oe_ctrl |= (uint32_t)value << 24;
-                }
-                g_si5351_test_clk_ctrl_regs = 0U;
-                for (reg = 0U; reg < 3U; reg++)
-                {
-                    if (si5351_read_register((uint8_t)(16U + reg), &value) == SI5351_OK)
-                    {
-                        g_si5351_test_clk_ctrl_regs |= (uint32_t)value << (reg * 8U);
-                    }
-                }
-                for (reg = 0U; reg < 6U; reg++)
-                {
-                    g_si5351_test_ms_regs[reg] = 0U;
-                }
-                for (reg = 0U; reg < 8U; reg++)
-                {
-                    if (si5351_read_register((uint8_t)(26U + reg), &value) == SI5351_OK)
-                    {
-                        g_si5351_test_plla_regs[reg / 4U] |=
-                            (uint32_t)value << ((reg % 4U) * 8U);
-                    }
-                    if (si5351_read_register((uint8_t)(42U + reg), &value) == SI5351_OK)
-                    {
-                        g_si5351_test_ms_regs[reg / 4U] |=
-                            (uint32_t)value << ((reg % 4U) * 8U);
-                    }
-                    if (si5351_read_register((uint8_t)(50U + reg), &value) == SI5351_OK)
-                    {
-                        g_si5351_test_ms_regs[2U + (reg / 4U)] |=
-                            (uint32_t)value << ((reg % 4U) * 8U);
-                    }
-                    if (si5351_read_register((uint8_t)(58U + reg), &value) == SI5351_OK)
-                    {
-                        g_si5351_test_ms_regs[4U + (reg / 4U)] |=
-                            (uint32_t)value << ((reg % 4U) * 8U);
-                    }
-                }
-            }
-#else
-            g_si5351_test_set_freq_status = SI5351_OK;
-            g_si5351_test_frequency_hz = 0U;
-#endif
-        }
-    }
-
-    while (1)
-    {
-        uint8_t status = 0U;
-
-        g_threadx_worker_ticks++;
-        g_si5351_probe_check_status = (uint32_t)si5351_check();
-        g_i2c2_probe_isr_after_check = I2C2->ISR;
-        g_i2c2_probe_error_after_check = HAL_I2C_GetError(&hi2c2);
-        g_si5351_probe_read_status = (uint32_t)si5351_read_status(&status);
-        g_si5351_probe_status_reg = status;
-        g_si5351_probe_ready = (g_si5351_probe_read_status == SI5351_OK)
-                                   ? si5351_status_ready(status)
-                                   : 0U;
-        g_si5351_probe_revid = status & SI5351_STATUS_REVID_MASK;
-        g_si5351_probe_hal_error = HAL_I2C_GetError(&hi2c2);
-        g_si5351_probe_i2c_state = (uint32_t)HAL_I2C_GetState(&hi2c2);
-        g_si5351_probe_i2c_mode = (uint32_t)HAL_I2C_GetMode(&hi2c2);
-        g_i2c2_probe_isr = I2C2->ISR;
-        g_i2c2_probe_cr1 = I2C2->CR1;
-        g_i2c2_probe_cr2 = I2C2->CR2;
-        g_i2c2_probe_timingr = I2C2->TIMINGR;
-        g_si5351_probe_ticks++;
-
-        g_si5351_bb_ack = 0U;
-        g_si5351_bb_read_status = 0U;
-        g_si5351_bb_status_reg = 0U;
-        g_si5351_bb_status_ready = 0U;
-        g_si5351_bb_sda_after_ack = 0U;
-        g_i2c2_scan_si5351_found = (g_si5351_probe_check_status == SI5351_OK) ? 1U : 0U;
-        g_i2c2_scan_found_count = g_i2c2_scan_si5351_found;
-        g_i2c2_scan_ticks = g_si5351_probe_ticks;
-        g_i2c2_scan_last_error = g_si5351_probe_hal_error;
-        tx_thread_sleep(200);
-    }
-#else
     while (1)
     {
         g_threadx_worker_ticks++;
         tx_thread_sleep(200);
     }
-#endif
 }
 
 static VOID monitor_thread_entry(ULONG id)

@@ -1,13 +1,19 @@
-# SI5351 clock generator
+# SI5351 clock generator (retired)
 
-This project uses an external SI5351A-B-GTR with a 25 MHz crystal. The device is
-connected to STM32 I2C2:
+This document is archived for hardware bring-up history. The SI5351 driver is no
+longer part of the main firmware build or startup path because PD14/PD4 are now
+owned by the capacitive-touch software I2C bus. `BSP/SI5351/` is kept in the
+repository as disabled reference code only.
+
+The retired external SI5351A-B-GTR path used a 25 MHz crystal and was connected
+to STM32 I2C2:
 
 - `SI5351_SDA`: PD4 / I2C2_SDA
 - `SI5351_SCL`: PD14 / I2C2_SCL
 - 7-bit I2C address: `0x60`
 
-The driver lives in `BSP/SI5351/`.
+The archived driver lives in `BSP/SI5351/`, but `Appli/CMakeLists.txt` no
+longer enables that BSP module.
 
 ## Driver notes
 
@@ -60,19 +66,13 @@ capture was written to:
 
 `D:/project/FPGA_Agent/xc7a100t/system_design/build/c7a100t_si5351_clk_diag/output/si5351_ila_capture.csv`
 
-## Startup test hook
+## Startup test hook (removed)
 
-`Appli/ThreadX/App/app_threadx.c` contains the SI5351 startup test used by the
-FPGA AD/DA external-clock build. It is disabled by default because SI5351 and
-the capacitive touchscreen share `PD14/PD4`; enabling the startup probe
-reconfigures those pins back to I2C2 and breaks GUI touch input.
-
-```c
-#define SI5351_ENABLE_FPGA_CLK_TEST 0
-```
-
-Only set it to `1` for dedicated FPGA clock tests where touch input is not
-needed, or after the SI5351/touch bus ownership has been redesigned.
+`Appli/ThreadX/App/app_threadx.c` no longer contains the SI5351 startup test.
+Do not reintroduce that probe in the main firmware: it resets/reinitializes I2C2
+and reconfigures `PD14/PD4`, which breaks GUI touch input. Any future dedicated
+FPGA clock diagnostic should live behind a separate hardware/test build where
+touch ownership is intentionally disabled.
 
 The current AD/DA bring-up frequencies are:
 

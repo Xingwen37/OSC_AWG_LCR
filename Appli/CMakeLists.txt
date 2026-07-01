@@ -113,7 +113,6 @@ set(BSP_MODULES
     RGBLCD
     TOUCH
     EEPROM
-    SI5351
     SD_NAND
 )
 
