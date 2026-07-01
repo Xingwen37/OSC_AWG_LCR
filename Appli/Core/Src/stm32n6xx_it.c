@@ -24,6 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include "lvgl.h"
 #include "dma2d.h"
+#include "usart.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -75,8 +76,10 @@ extern SPI_HandleTypeDef hspi3;
 extern SPI_HandleTypeDef hspi4;
 extern SPI_HandleTypeDef hspi5;
 extern TIM_HandleTypeDef htim3;
+extern UART_HandleTypeDef huart2;
 /* USER CODE BEGIN EV */
 extern TIM_HandleTypeDef htim7;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel8;
 
 /* USER CODE END EV */
 
@@ -415,7 +418,26 @@ void SPI5_IRQHandler(void)
   /* USER CODE END SPI5_IRQn 1 */
 }
 
+/**
+  * @brief This function handles USART2 global interrupt.
+  */
+void USART2_IRQHandler(void)
+{
+  /* USER CODE BEGIN USART2_IRQn 0 */
+
+  /* USER CODE END USART2_IRQn 0 */
+  HAL_UART_IRQHandler(&huart2);
+  /* USER CODE BEGIN USART2_IRQn 1 */
+
+  /* USER CODE END USART2_IRQn 1 */
+}
+
 /* USER CODE BEGIN 1 */
+
+void GPDMA1_Channel8_IRQHandler(void)
+{
+    HAL_DMA_IRQHandler(&handle_GPDMA1_Channel8);
+}
 
 void TIM7_IRQHandler(void)
 {

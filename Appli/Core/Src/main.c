@@ -120,6 +120,7 @@ extern DMA_HandleTypeDef handle_GPDMA1_Channel4 ;
 extern DMA_HandleTypeDef handle_GPDMA1_Channel5 ;
 extern DMA_HandleTypeDef handle_GPDMA1_Channel6 ;
 extern DMA_HandleTypeDef handle_GPDMA1_Channel7 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel8 ;
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -471,6 +472,11 @@ void PeriphCommonClock_Config(void)
   }
   /* set GPDMA1 channel 7 used by SPI5 */
   if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel7,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
+  {
+    Error_Handler();
+  }
+  /* set GPDMA1 channel 8 used by USART2 RX */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel8,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
   {
     Error_Handler();
   }

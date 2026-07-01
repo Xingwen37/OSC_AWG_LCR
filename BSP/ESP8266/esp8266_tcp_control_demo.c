@@ -3,13 +3,30 @@
 #include "bridge/ui_backend_cmd.h"
 #include "bridge/ui_backend_data.h"
 #include "common/ui_awg_meta.h"
+#include "esp8266_at_parser.h"
+#include "esp8266_transport.h"
+#include "tx_api.h"
 
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define ESP8266_TCP_CONTROL_CMD_MAX 160U
+#define ESP8266_TCP_CONTROL_CMD_MAX       160U
+#define ESP8266_TCP_CONTROL_RX_LINE_MAX   192U
+#define ESP8266_TCP_CONTROL_TX_QUEUE_DEPTH 8U
+#define ESP8266_TCP_CONTROL_TX_MAX        160U
+
+#ifndef ESP8266_UART_BAUDRATE
+#define ESP8266_UART_BAUDRATE 460800U
+#endif
+
+typedef struct
+{
+    uint8_t used;
+    uint32_t link_id;
+    char data[ESP8266_TCP_CONTROL_TX_MAX];
+} tcp_tx_item_t;
 
 volatile uint32_t g_esp8266_tcp_control_ready;
 volatile uint32_t g_esp8266_tcp_control_loop_running;
@@ -18,6 +35,14 @@ volatile uint32_t g_esp8266_tcp_control_tx_count;
 volatile uint32_t g_esp8266_tcp_control_bad_cmd_count;
 volatile uint32_t g_esp8266_tcp_control_parse_error_count;
 volatile uint32_t g_esp8266_tcp_control_mode;
+volatile uint32_t g_esp8266_tcp_control_connection_state;
+volatile uint32_t g_esp8266_tcp_control_rx_overflow_count;
+volatile uint32_t g_esp8266_tcp_control_tx_queue_full_count;
+volatile uint32_t g_esp8266_tcp_control_uart_error_count;
+volatile uint32_t g_esp8266_tcp_control_latency_last_ms;
+volatile uint32_t g_esp8266_tcp_control_latency_max_ms;
+volatile uint32_t g_esp8266_tcp_control_uart_baudrate;
+volatile esp8266_status_t g_esp8266_tcp_control_baud_switch_status;
 
 volatile esp8266_status_t g_esp8266_tcp_control_init_status;
 volatile esp8266_status_t g_esp8266_tcp_control_at_status;
@@ -30,20 +55,19 @@ volatile esp8266_status_t g_esp8266_tcp_control_cifsr_status;
 volatile esp8266_status_t g_esp8266_tcp_control_last_send_status;
 
 volatile int32_t g_esp8266_tcp_control_last_link_id;
+volatile int32_t g_esp8266_tcp_control_active_link_id;
 volatile char g_esp8266_tcp_control_last_cmd[ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX + 1U];
 volatile char g_esp8266_tcp_control_last_response[ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX + 1U];
+volatile char g_esp8266_tcp_control_last_at_error[ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX + 1U];
 volatile char g_esp8266_tcp_control_ip_info[160];
 
-static esp8266_status_t send_cmd_wait_ok(const char *cmd, uint32_t timeout_ms)
-{
-    esp8266_status_t status = esp8266_send_cmd(cmd, timeout_ms);
-    if (status != ESP8266_OK)
-    {
-        return status;
-    }
-
-    return esp8266_wait_for("OK", timeout_ms);
-}
+static esp8266_at_parser_t s_parser;
+static char s_rx_line[ESP8266_TCP_CONTROL_RX_LINE_MAX];
+static uint32_t s_rx_line_len;
+static tcp_tx_item_t s_tx_queue[ESP8266_TCP_CONTROL_TX_QUEUE_DEPTH];
+static uint32_t s_tx_head;
+static uint32_t s_tx_tail;
+static uint32_t s_pending_close_mask;
 
 static void reset_debug_state(void)
 {
@@ -54,220 +78,29 @@ static void reset_debug_state(void)
     g_esp8266_tcp_control_bad_cmd_count = 0U;
     g_esp8266_tcp_control_parse_error_count = 0U;
     g_esp8266_tcp_control_mode = ESP8266_TCP_TEST_MODE;
+    g_esp8266_tcp_control_connection_state = 0U;
+    g_esp8266_tcp_control_rx_overflow_count = 0U;
+    g_esp8266_tcp_control_tx_queue_full_count = 0U;
+    g_esp8266_tcp_control_uart_error_count = 0U;
+    g_esp8266_tcp_control_latency_last_ms = 0U;
+    g_esp8266_tcp_control_latency_max_ms = 0U;
+    g_esp8266_tcp_control_uart_baudrate = 0U;
+    g_esp8266_tcp_control_baud_switch_status = ESP8266_TIMEOUT;
     g_esp8266_tcp_control_last_send_status = ESP8266_TIMEOUT;
     g_esp8266_tcp_control_last_link_id = -1;
+    g_esp8266_tcp_control_active_link_id = -1;
     memset((void *)g_esp8266_tcp_control_last_cmd, 0, sizeof(g_esp8266_tcp_control_last_cmd));
     memset((void *)g_esp8266_tcp_control_last_response, 0, sizeof(g_esp8266_tcp_control_last_response));
+    memset((void *)g_esp8266_tcp_control_last_at_error, 0, sizeof(g_esp8266_tcp_control_last_at_error));
     memset((void *)g_esp8266_tcp_control_ip_info, 0, sizeof(g_esp8266_tcp_control_ip_info));
-}
 
-static esp8266_status_t collect_cifsr(void)
-{
-    size_t read_len = 0U;
-    esp8266_status_t status = esp8266_send_cmd("AT+CIFSR", 1000U);
-    if (status != ESP8266_OK)
-    {
-        return status;
-    }
-
-    status = esp8266_read((uint8_t *)g_esp8266_tcp_control_ip_info,
-                          sizeof(g_esp8266_tcp_control_ip_info) - 1U,
-                          &read_len,
-                          1200U);
-    ((char *)g_esp8266_tcp_control_ip_info)[sizeof(g_esp8266_tcp_control_ip_info) - 1U] = '\0';
-
-    return (read_len > 0U) ? ESP8266_OK : status;
-}
-
-static int read_digit(uint32_t timeout_ms, uint8_t *digit)
-{
-    uint8_t ch;
-
-    if (esp8266_read(&ch, 1U, NULL, timeout_ms) != ESP8266_OK)
-    {
-        return 0;
-    }
-    if ((ch < (uint8_t)'0') || (ch > (uint8_t)'9'))
-    {
-        return -1;
-    }
-
-    *digit = (uint8_t)(ch - (uint8_t)'0');
-    return 1;
-}
-
-static int read_uint_until(char delimiter, uint32_t timeout_ms, uint32_t *value)
-{
-    uint8_t ch;
-    uint32_t result = 0U;
-    uint32_t digits = 0U;
-
-    while (1)
-    {
-        if (esp8266_read(&ch, 1U, NULL, timeout_ms) != ESP8266_OK)
-        {
-            return 0;
-        }
-
-        if ((char)ch == delimiter)
-        {
-            if (digits == 0U)
-            {
-                return -1;
-            }
-            *value = result;
-            return 1;
-        }
-
-        if ((ch < (uint8_t)'0') || (ch > (uint8_t)'9'))
-        {
-            return -1;
-        }
-
-        result = (result * 10U) + (uint32_t)(ch - (uint8_t)'0');
-        digits++;
-    }
-}
-
-static int wait_for_ipd(uint32_t timeout_ms)
-{
-    static const char token[] = "+IPD,";
-    uint32_t matched = 0U;
-    uint8_t ch;
-    uint32_t start = HAL_GetTick();
-
-    while ((HAL_GetTick() - start) < timeout_ms)
-    {
-        if (esp8266_read(&ch, 1U, NULL, 10U) != ESP8266_OK)
-        {
-            continue;
-        }
-
-        if ((char)ch == token[matched])
-        {
-            matched++;
-            if (matched == (sizeof(token) - 1U))
-            {
-                return 1;
-            }
-        }
-        else
-        {
-            matched = ((char)ch == token[0]) ? 1U : 0U;
-        }
-    }
-
-    return 0;
-}
-
-static int read_ipd_frame(uint32_t *link_id, char *payload, uint32_t *payload_len)
-{
-    uint8_t digit = 0U;
-    uint8_t comma = 0U;
-    uint32_t len = 0U;
-    uint32_t copy_len;
-    size_t got = 0U;
-    int rc;
-
-    rc = read_digit(1000U, &digit);
-    if (rc != 1)
-    {
-        return rc;
-    }
-
-    if (esp8266_read(&comma, 1U, NULL, 1000U) != ESP8266_OK)
-    {
-        return 0;
-    }
-    if (comma != (uint8_t)',')
-    {
-        return -1;
-    }
-
-    rc = read_uint_until(':', 1000U, &len);
-    if (rc != 1)
-    {
-        return rc;
-    }
-
-    copy_len = len;
-    if (copy_len > ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX)
-    {
-        copy_len = ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX;
-    }
-
-    if (esp8266_read((uint8_t *)payload, copy_len, &got, 1000U) != ESP8266_OK || got != copy_len)
-    {
-        return 0;
-    }
-
-    for (uint32_t i = copy_len; i < len; i++)
-    {
-        uint8_t drop;
-        if (esp8266_read(&drop, 1U, NULL, 1000U) != ESP8266_OK)
-        {
-            return 0;
-        }
-    }
-
-    payload[copy_len] = '\0';
-    *link_id = (uint32_t)digit;
-    *payload_len = copy_len;
-    return 1;
-}
-
-static esp8266_status_t tcp_send(uint32_t link_id, const char *response)
-{
-    char cmd[ESP8266_TCP_CONTROL_CMD_MAX];
-    uint32_t response_len;
-    int cmd_len;
-    esp8266_status_t status;
-
-    if (response == NULL)
-    {
-        return ESP8266_INVALID_ARG;
-    }
-
-    response_len = (uint32_t)strlen(response);
-    if (response_len == 0U)
-    {
-        return ESP8266_INVALID_ARG;
-    }
-
-    cmd_len = snprintf(cmd, sizeof(cmd), "AT+CIPSEND=%lu,%lu",
-                       (unsigned long)link_id,
-                       (unsigned long)response_len);
-    if ((cmd_len <= 0) || ((size_t)cmd_len >= sizeof(cmd)))
-    {
-        return ESP8266_ERROR;
-    }
-
-    status = esp8266_send_cmd(cmd, 1000U);
-    if (status != ESP8266_OK)
-    {
-        return status;
-    }
-
-    status = esp8266_wait_for(">", 1000U);
-    if (status != ESP8266_OK)
-    {
-        return status;
-    }
-
-    status = esp8266_send_raw((const uint8_t *)response, response_len, 1000U);
-    if (status != ESP8266_OK)
-    {
-        return status;
-    }
-
-    /* Drain the normal send completion when it is already available. Keep the
-     * demo tolerant: ESP8266 may interleave CONNECT/CLOSED/IPD notifications,
-     * and the response has already been handed to the module after '>'. */
-    (void)esp8266_wait_for("SEND OK", 1500U);
-
-    snprintf(cmd, sizeof(cmd), "AT+CIPCLOSE=%lu", (unsigned long)link_id);
-    (void)send_cmd_wait_ok(cmd, 1000U);
-    return ESP8266_OK;
+    esp8266_at_parser_init(&s_parser);
+    memset(s_rx_line, 0, sizeof(s_rx_line));
+    s_rx_line_len = 0U;
+    memset(s_tx_queue, 0, sizeof(s_tx_queue));
+    s_tx_head = 0U;
+    s_tx_tail = 0U;
+    s_pending_close_mask = 0U;
 }
 
 static char *trim_line(char *line)
@@ -383,11 +216,19 @@ static bool process_command(char *cmd, char *response, size_t response_size)
     if (strcmp(cmd, "STATUS") == 0)
     {
         snprintf(response, response_size,
-                 "OK READY=%lu RX=%lu TX=%lu BAD=%lu LAST=%s\n",
+                 "OK READY=%lu CONN=%ld BAUD=%lu RX=%lu TX=%lu BAD=%lu PARSE=%lu OF=%lu QFULL=%lu DMA=%lu DPOS=%u DEV=%lu LAST=%s\n",
                  (unsigned long)g_esp8266_tcp_control_ready,
+                 (long)g_esp8266_tcp_control_active_link_id,
+                 (unsigned long)g_esp8266_tcp_control_uart_baudrate,
                  (unsigned long)g_esp8266_tcp_control_rx_count,
                  (unsigned long)g_esp8266_tcp_control_tx_count,
                  (unsigned long)g_esp8266_tcp_control_bad_cmd_count,
+                 (unsigned long)g_esp8266_tcp_control_parse_error_count,
+                 (unsigned long)g_esp8266_tcp_control_rx_overflow_count,
+                 (unsigned long)g_esp8266_tcp_control_tx_queue_full_count,
+                 (unsigned long)g_esp8266_transport_dma_event_count,
+                 (unsigned int)g_esp8266_transport_dma_last_position,
+                 (unsigned long)g_esp8266_transport_dma_last_event,
                  (const char *)g_esp8266_tcp_control_last_cmd);
         return true;
     }
@@ -467,11 +308,59 @@ static bool process_command(char *cmd, char *response, size_t response_size)
     return false;
 }
 
-static void handle_frame(uint32_t link_id, char *payload)
+static void remember_response(const char *response)
 {
-    char *cmd = trim_line(payload);
-    char response[ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX + 1U];
+    memset((void *)g_esp8266_tcp_control_last_response, 0,
+           sizeof(g_esp8266_tcp_control_last_response));
+    strncpy((char *)g_esp8266_tcp_control_last_response, response,
+            sizeof(g_esp8266_tcp_control_last_response) - 1U);
+}
+
+static bool tx_enqueue(uint32_t link_id, const char *response)
+{
+    uint32_t next = s_tx_head + 1U;
+    if (next >= ESP8266_TCP_CONTROL_TX_QUEUE_DEPTH)
+    {
+        next = 0U;
+    }
+
+    if (next == s_tx_tail)
+    {
+        g_esp8266_tcp_control_tx_queue_full_count++;
+        return false;
+    }
+
+    s_tx_queue[s_tx_head].used = 1U;
+    s_tx_queue[s_tx_head].link_id = link_id;
+    memset(s_tx_queue[s_tx_head].data, 0, sizeof(s_tx_queue[s_tx_head].data));
+    strncpy(s_tx_queue[s_tx_head].data, response, sizeof(s_tx_queue[s_tx_head].data) - 1U);
+    s_tx_head = next;
+    return true;
+}
+
+static bool tx_dequeue(tcp_tx_item_t *item)
+{
+    if ((item == NULL) || (s_tx_tail == s_tx_head) || (s_tx_queue[s_tx_tail].used == 0U))
+    {
+        return false;
+    }
+
+    *item = s_tx_queue[s_tx_tail];
+    memset(&s_tx_queue[s_tx_tail], 0, sizeof(s_tx_queue[s_tx_tail]));
+    s_tx_tail++;
+    if (s_tx_tail >= ESP8266_TCP_CONTROL_TX_QUEUE_DEPTH)
+    {
+        s_tx_tail = 0U;
+    }
+    return true;
+}
+
+static void handle_command_line(uint32_t link_id, char *line)
+{
+    char *cmd = trim_line(line);
+    char response[ESP8266_TCP_CONTROL_TX_MAX];
     bool ok;
+    uint32_t start_ms = HAL_GetTick();
 
     if (*cmd == '\0')
     {
@@ -497,18 +386,470 @@ static void handle_frame(uint32_t link_id, char *payload)
         g_esp8266_tcp_control_bad_cmd_count++;
     }
 
-    memset((void *)g_esp8266_tcp_control_last_response, 0,
-           sizeof(g_esp8266_tcp_control_last_response));
-    strncpy((char *)g_esp8266_tcp_control_last_response, response,
-            sizeof(g_esp8266_tcp_control_last_response) - 1U);
-
+    remember_response(response);
     g_esp8266_tcp_control_last_link_id = (int32_t)link_id;
     g_esp8266_tcp_control_rx_count++;
-    g_esp8266_tcp_control_last_send_status = tcp_send(link_id, response);
-    if (g_esp8266_tcp_control_last_send_status == ESP8266_OK)
+    (void)tx_enqueue(link_id, response);
+
+    g_esp8266_tcp_control_latency_last_ms = HAL_GetTick() - start_ms;
+    if (g_esp8266_tcp_control_latency_last_ms > g_esp8266_tcp_control_latency_max_ms)
     {
-        g_esp8266_tcp_control_tx_count++;
+        g_esp8266_tcp_control_latency_max_ms = g_esp8266_tcp_control_latency_last_ms;
     }
+}
+
+static void handle_ipd_payload(uint32_t link_id, const char *payload, uint32_t len)
+{
+    if ((g_esp8266_tcp_control_active_link_id >= 0) &&
+        ((uint32_t)g_esp8266_tcp_control_active_link_id != link_id))
+    {
+        if (link_id < 32U)
+        {
+            s_pending_close_mask |= (1UL << link_id);
+        }
+        return;
+    }
+
+    if (g_esp8266_tcp_control_active_link_id < 0)
+    {
+        g_esp8266_tcp_control_active_link_id = (int32_t)link_id;
+        g_esp8266_tcp_control_connection_state = 1U;
+    }
+
+    for (uint32_t i = 0U; i < len; i++)
+    {
+        char ch = payload[i];
+        if (ch == '\r')
+        {
+            continue;
+        }
+        if (ch == '\n')
+        {
+            s_rx_line[s_rx_line_len] = '\0';
+            handle_command_line(link_id, s_rx_line);
+            s_rx_line_len = 0U;
+            s_rx_line[0] = '\0';
+            continue;
+        }
+        if (s_rx_line_len >= (ESP8266_TCP_CONTROL_RX_LINE_MAX - 1U))
+        {
+            s_rx_line_len = 0U;
+            s_rx_line[0] = '\0';
+            g_esp8266_tcp_control_bad_cmd_count++;
+            remember_response("ERR BAD_CMD\n");
+            (void)tx_enqueue(link_id, "ERR BAD_CMD\n");
+            continue;
+        }
+        s_rx_line[s_rx_line_len++] = ch;
+    }
+}
+
+static void remember_at_error(const char *line)
+{
+    memset((void *)g_esp8266_tcp_control_last_at_error, 0,
+           sizeof(g_esp8266_tcp_control_last_at_error));
+    if (line != NULL)
+    {
+        strncpy((char *)g_esp8266_tcp_control_last_at_error, line,
+                sizeof(g_esp8266_tcp_control_last_at_error) - 1U);
+    }
+}
+
+static int parse_link_line(const char *line, const char *suffix)
+{
+    char *end;
+    long link;
+    size_t suffix_len;
+
+    if ((line == NULL) || (suffix == NULL))
+    {
+        return -1;
+    }
+
+    link = strtol(line, &end, 10);
+    suffix_len = strlen(suffix);
+    if ((end == line) || (link < 0) || (link > 4))
+    {
+        return -1;
+    }
+    if ((strlen(end) >= suffix_len) && (strcmp(end, suffix) == 0))
+    {
+        return (int)link;
+    }
+    return -1;
+}
+
+static void handle_unsolicited_line(const char *line)
+{
+    int link;
+
+    link = parse_link_line(line, ",CONNECT");
+    if (link >= 0)
+    {
+        if (g_esp8266_tcp_control_active_link_id < 0)
+        {
+            g_esp8266_tcp_control_active_link_id = link;
+            g_esp8266_tcp_control_connection_state = 1U;
+            s_rx_line_len = 0U;
+        }
+        else if (g_esp8266_tcp_control_active_link_id != link)
+        {
+            s_pending_close_mask |= (1UL << (uint32_t)link);
+        }
+        return;
+    }
+
+    link = parse_link_line(line, ",CLOSED");
+    if (link >= 0)
+    {
+        if (g_esp8266_tcp_control_active_link_id == link)
+        {
+            g_esp8266_tcp_control_active_link_id = -1;
+            g_esp8266_tcp_control_connection_state = 0U;
+            s_rx_line_len = 0U;
+        }
+        return;
+    }
+
+    if ((strcmp(line, "ERROR") == 0) || (strcmp(line, "FAIL") == 0) ||
+        (strncmp(line, "busy", 4U) == 0))
+    {
+        remember_at_error(line);
+    }
+}
+
+static void dispatch_event(const esp8266_at_event_t *event)
+{
+    if (event == NULL)
+    {
+        return;
+    }
+
+    switch (event->type)
+    {
+    case ESP8266_AT_EVENT_LINE:
+        handle_unsolicited_line(event->line);
+        break;
+
+    case ESP8266_AT_EVENT_IPD:
+        if (event->payload_truncated != 0U)
+        {
+            g_esp8266_tcp_control_parse_error_count++;
+        }
+        if (event->link_id >= 0)
+        {
+            handle_ipd_payload((uint32_t)event->link_id, event->payload, event->payload_len);
+        }
+        break;
+
+    case ESP8266_AT_EVENT_PARSE_ERROR:
+        g_esp8266_tcp_control_parse_error_count++;
+        break;
+
+    default:
+        break;
+    }
+}
+
+static int poll_event(esp8266_at_event_t *event, uint32_t timeout_ms)
+{
+    uint32_t start = HAL_GetTick();
+    uint8_t byte;
+
+    do
+    {
+        while (esp8266_transport_read_byte(&byte))
+        {
+            if (esp8266_at_parser_feed(&s_parser, byte, event))
+            {
+                return 1;
+            }
+        }
+        tx_thread_sleep(1);
+    } while ((HAL_GetTick() - start) < timeout_ms);
+
+    return 0;
+}
+
+static esp8266_status_t wait_for_at_result(const char *token, uint32_t timeout_ms)
+{
+    uint32_t start = HAL_GetTick();
+    esp8266_at_event_t event;
+
+    while ((HAL_GetTick() - start) < timeout_ms)
+    {
+        if (!poll_event(&event, 20U))
+        {
+            continue;
+        }
+
+        if ((token != NULL) && (event.type == ESP8266_AT_EVENT_PROMPT) && (strcmp(token, ">") == 0))
+        {
+            return ESP8266_OK;
+        }
+
+        if (event.type == ESP8266_AT_EVENT_LINE)
+        {
+            if ((token != NULL) && (strcmp(event.line, token) == 0))
+            {
+                return ESP8266_OK;
+            }
+            if (((token == NULL) || (strcmp(token, "OK") == 0)) &&
+                (strcmp(event.line, "OK") == 0))
+            {
+                return ESP8266_OK;
+            }
+            if ((strcmp(event.line, "ERROR") == 0) || (strcmp(event.line, "FAIL") == 0) ||
+                (strncmp(event.line, "busy", 4U) == 0))
+            {
+                remember_at_error(event.line);
+                return ESP8266_ERROR;
+            }
+        }
+
+        dispatch_event(&event);
+    }
+
+    return ESP8266_TIMEOUT;
+}
+
+static esp8266_status_t send_cmd_wait_ok(const char *cmd, uint32_t timeout_ms)
+{
+    esp8266_status_t status = esp8266_transport_send_cmd(cmd, timeout_ms);
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+
+    return wait_for_at_result("OK", timeout_ms);
+}
+
+static esp8266_status_t set_local_uart_baudrate(UART_HandleTypeDef *huart, uint32_t baudrate)
+{
+    if ((huart == NULL) || (baudrate == 0U))
+    {
+        return ESP8266_INVALID_ARG;
+    }
+
+    if (HAL_UART_AbortReceive(huart) != HAL_OK)
+    {
+        return ESP8266_ERROR;
+    }
+
+    huart->Init.BaudRate = baudrate;
+    if (HAL_UART_Init(huart) != HAL_OK)
+    {
+        return ESP8266_ERROR;
+    }
+
+    if (esp8266_transport_init(huart) != ESP8266_OK)
+    {
+        return ESP8266_ERROR;
+    }
+    if (esp8266_transport_start_rx() != ESP8266_OK)
+    {
+        return ESP8266_ERROR;
+    }
+
+    esp8266_at_parser_init(&s_parser);
+    esp8266_transport_discard_rx();
+    g_esp8266_tcp_control_uart_baudrate = baudrate;
+    return ESP8266_OK;
+}
+
+static esp8266_status_t switch_runtime_baudrate(UART_HandleTypeDef *huart, uint32_t baudrate)
+{
+    char cmd[64];
+    int cmd_len;
+    esp8266_status_t status;
+
+    if (huart->Init.BaudRate == baudrate)
+    {
+        g_esp8266_tcp_control_uart_baudrate = baudrate;
+        return ESP8266_OK;
+    }
+
+    cmd_len = snprintf(cmd, sizeof(cmd), "AT+UART_CUR=%lu,8,1,0,0",
+                       (unsigned long)baudrate);
+    if ((cmd_len <= 0) || ((size_t)cmd_len >= sizeof(cmd)))
+    {
+        return ESP8266_ERROR;
+    }
+
+    status = send_cmd_wait_ok(cmd, 1000U);
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+
+    status = set_local_uart_baudrate(huart, baudrate);
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+
+    tx_thread_sleep(2U);
+    return send_cmd_wait_ok("AT", 1000U);
+}
+
+static esp8266_status_t restore_startup_baudrate(UART_HandleTypeDef *huart,
+                                                  uint32_t startup_baudrate)
+{
+    esp8266_status_t status;
+
+    status = esp8266_hard_reset(500U);
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+    status = set_local_uart_baudrate(huart, startup_baudrate);
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+    tx_thread_sleep(2U);
+    return send_cmd_wait_ok("AT", 1000U);
+}
+
+static esp8266_status_t tcp_send(uint32_t link_id, const char *response)
+{
+    char cmd[ESP8266_TCP_CONTROL_CMD_MAX];
+    uint32_t response_len;
+    int cmd_len;
+    esp8266_status_t status;
+
+    if (response == NULL)
+    {
+        return ESP8266_INVALID_ARG;
+    }
+
+    response_len = (uint32_t)strlen(response);
+    if (response_len == 0U)
+    {
+        return ESP8266_INVALID_ARG;
+    }
+
+    cmd_len = snprintf(cmd, sizeof(cmd), "AT+CIPSEND=%lu,%lu",
+                       (unsigned long)link_id,
+                       (unsigned long)response_len);
+    if ((cmd_len <= 0) || ((size_t)cmd_len >= sizeof(cmd)))
+    {
+        return ESP8266_ERROR;
+    }
+
+    status = esp8266_transport_send_cmd(cmd, 1000U);
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+
+    status = wait_for_at_result(">", 1200U);
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+
+    status = esp8266_transport_send_raw((const uint8_t *)response, response_len, 1000U);
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+
+    return wait_for_at_result("SEND OK", 2000U);
+}
+
+static void drain_tx_queue(void)
+{
+    tcp_tx_item_t item;
+
+    while (tx_dequeue(&item))
+    {
+        g_esp8266_tcp_control_last_send_status = tcp_send(item.link_id, item.data);
+        if (g_esp8266_tcp_control_last_send_status == ESP8266_OK)
+        {
+            g_esp8266_tcp_control_tx_count++;
+        }
+        else
+        {
+            remember_at_error("CIPSEND failed");
+            break;
+        }
+    }
+}
+
+static void close_link(uint32_t link_id)
+{
+    char cmd[ESP8266_TCP_CONTROL_CMD_MAX];
+
+    snprintf(cmd, sizeof(cmd), "AT+CIPCLOSE=%lu", (unsigned long)link_id);
+    (void)send_cmd_wait_ok(cmd, 1000U);
+}
+
+static void drain_pending_closes(void)
+{
+    for (uint32_t link_id = 0U; link_id < 5U; link_id++)
+    {
+        uint32_t mask = (1UL << link_id);
+        if ((s_pending_close_mask & mask) != 0U)
+        {
+            s_pending_close_mask &= ~mask;
+            close_link(link_id);
+        }
+    }
+}
+
+static esp8266_status_t collect_cifsr(void)
+{
+    uint32_t start;
+    size_t used = 0U;
+    esp8266_at_event_t event;
+    esp8266_status_t status = esp8266_transport_send_cmd("AT+CIFSR", 1000U);
+
+    if (status != ESP8266_OK)
+    {
+        return status;
+    }
+
+    start = HAL_GetTick();
+    while ((HAL_GetTick() - start) < 1500U)
+    {
+        if (!poll_event(&event, 20U))
+        {
+            continue;
+        }
+
+        if (event.type == ESP8266_AT_EVENT_LINE)
+        {
+            if (strcmp(event.line, "OK") == 0)
+            {
+                return (used > 0U) ? ESP8266_OK : ESP8266_ERROR;
+            }
+            if ((strcmp(event.line, "ERROR") == 0) || (strcmp(event.line, "FAIL") == 0))
+            {
+                remember_at_error(event.line);
+                return ESP8266_ERROR;
+            }
+
+            int n = snprintf((char *)&g_esp8266_tcp_control_ip_info[used],
+                             sizeof(g_esp8266_tcp_control_ip_info) - used,
+                             "%s\n",
+                             event.line);
+            if (n > 0)
+            {
+                used += (size_t)n;
+                if (used >= sizeof(g_esp8266_tcp_control_ip_info))
+                {
+                    used = sizeof(g_esp8266_tcp_control_ip_info) - 1U;
+                }
+            }
+        }
+        else
+        {
+            dispatch_event(&event);
+        }
+    }
+
+    return ESP8266_TIMEOUT;
 }
 
 static esp8266_status_t setup_softap_server(void)
@@ -605,11 +946,12 @@ static esp8266_status_t setup_sta_server(void)
 
 void esp8266_tcp_control_demo_run(UART_HandleTypeDef *huart)
 {
-    char payload[ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX + 1U];
-    uint32_t link_id = 0U;
-    uint32_t payload_len = 0U;
+    esp8266_at_event_t event;
+    uint32_t startup_baudrate;
 
     reset_debug_state();
+    startup_baudrate = huart->Init.BaudRate;
+    g_esp8266_tcp_control_uart_baudrate = startup_baudrate;
 
     g_esp8266_tcp_control_init_status = esp8266_init(huart);
     if (g_esp8266_tcp_control_init_status != ESP8266_OK)
@@ -617,7 +959,31 @@ void esp8266_tcp_control_demo_run(UART_HandleTypeDef *huart)
         return;
     }
 
-    g_esp8266_tcp_control_at_status = esp8266_at_test(1000U);
+    if (esp8266_transport_init(huart) != ESP8266_OK)
+    {
+        g_esp8266_tcp_control_init_status = ESP8266_ERROR;
+        return;
+    }
+
+    if (esp8266_transport_start_rx() != ESP8266_OK)
+    {
+        g_esp8266_tcp_control_init_status = ESP8266_ERROR;
+        return;
+    }
+
+    esp8266_transport_discard_rx();
+
+    g_esp8266_tcp_control_at_status = send_cmd_wait_ok("AT", 1000U);
+    if ((g_esp8266_tcp_control_at_status != ESP8266_OK) &&
+        (ESP8266_UART_BAUDRATE != startup_baudrate))
+    {
+        remember_at_error("AT startup baud retry");
+        if (set_local_uart_baudrate(huart, ESP8266_UART_BAUDRATE) == ESP8266_OK)
+        {
+            tx_thread_sleep(2U);
+            g_esp8266_tcp_control_at_status = send_cmd_wait_ok("AT", 1000U);
+        }
+    }
     if (g_esp8266_tcp_control_at_status != ESP8266_OK)
     {
         return;
@@ -626,6 +992,18 @@ void esp8266_tcp_control_demo_run(UART_HandleTypeDef *huart)
     if (send_cmd_wait_ok("ATE0", 1000U) != ESP8266_OK)
     {
         return;
+    }
+
+    g_esp8266_tcp_control_baud_switch_status =
+        switch_runtime_baudrate(huart, ESP8266_UART_BAUDRATE);
+    if (g_esp8266_tcp_control_baud_switch_status != ESP8266_OK)
+    {
+        remember_at_error("UART baud switch failed");
+        if (restore_startup_baudrate(huart, startup_baudrate) != ESP8266_OK)
+        {
+            return;
+        }
+        (void)send_cmd_wait_ok("ATE0", 1000U);
     }
 
     if (ESP8266_TCP_TEST_MODE == ESP8266_TCP_CONTROL_DEMO_MODE_STA)
@@ -653,19 +1031,19 @@ void esp8266_tcp_control_demo_run(UART_HandleTypeDef *huart)
 
     while (1)
     {
-        if (wait_for_ipd(250U) == 0)
+        while (poll_event(&event, 5U))
         {
-            continue;
+            dispatch_event(&event);
+            drain_tx_queue();
+            drain_pending_closes();
+            g_esp8266_tcp_control_rx_overflow_count = g_esp8266_transport_rx_overflow_count;
+            g_esp8266_tcp_control_uart_error_count = g_esp8266_transport_uart_error_count;
         }
 
-        int rc = read_ipd_frame(&link_id, payload, &payload_len);
-        (void)payload_len;
-        if (rc != 1)
-        {
-            g_esp8266_tcp_control_parse_error_count++;
-            continue;
-        }
-
-        handle_frame(link_id, payload);
+        drain_tx_queue();
+        drain_pending_closes();
+        g_esp8266_tcp_control_rx_overflow_count = g_esp8266_transport_rx_overflow_count;
+        g_esp8266_tcp_control_uart_error_count = g_esp8266_transport_uart_error_count;
+        tx_thread_sleep(1);
     }
 }

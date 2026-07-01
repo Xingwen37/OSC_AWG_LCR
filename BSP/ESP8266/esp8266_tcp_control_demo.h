@@ -36,6 +36,14 @@ extern volatile uint32_t g_esp8266_tcp_control_tx_count;
 extern volatile uint32_t g_esp8266_tcp_control_bad_cmd_count;
 extern volatile uint32_t g_esp8266_tcp_control_parse_error_count;
 extern volatile uint32_t g_esp8266_tcp_control_mode;
+extern volatile uint32_t g_esp8266_tcp_control_connection_state;
+extern volatile uint32_t g_esp8266_tcp_control_rx_overflow_count;
+extern volatile uint32_t g_esp8266_tcp_control_tx_queue_full_count;
+extern volatile uint32_t g_esp8266_tcp_control_uart_error_count;
+extern volatile uint32_t g_esp8266_tcp_control_latency_last_ms;
+extern volatile uint32_t g_esp8266_tcp_control_latency_max_ms;
+extern volatile uint32_t g_esp8266_tcp_control_uart_baudrate;
+extern volatile esp8266_status_t g_esp8266_tcp_control_baud_switch_status;
 
 extern volatile esp8266_status_t g_esp8266_tcp_control_init_status;
 extern volatile esp8266_status_t g_esp8266_tcp_control_at_status;
@@ -48,8 +56,10 @@ extern volatile esp8266_status_t g_esp8266_tcp_control_cifsr_status;
 extern volatile esp8266_status_t g_esp8266_tcp_control_last_send_status;
 
 extern volatile int32_t g_esp8266_tcp_control_last_link_id;
+extern volatile int32_t g_esp8266_tcp_control_active_link_id;
 extern volatile char g_esp8266_tcp_control_last_cmd[ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX + 1U];
 extern volatile char g_esp8266_tcp_control_last_response[ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX + 1U];
+extern volatile char g_esp8266_tcp_control_last_at_error[ESP8266_TCP_CONTROL_DEMO_PAYLOAD_MAX + 1U];
 extern volatile char g_esp8266_tcp_control_ip_info[160];
 
 void esp8266_tcp_control_demo_run(UART_HandleTypeDef *huart);

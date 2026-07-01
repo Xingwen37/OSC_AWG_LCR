@@ -19,6 +19,9 @@
  */
 
 #include "uart.h"
+#if ESP8266_TCP_CONTROL_DEMO
+#include "esp8266_transport.h"
+#endif
 
 /* UART句柄 */
 extern UART_HandleTypeDef huart1;
@@ -94,6 +97,31 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
     }
 }
 #endif
+
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
+{
+#if ESP8266_TCP_CONTROL_DEMO
+    if (huart->Instance == USART2)
+    {
+        esp8266_transport_uart_rx_event(huart, Size);
+    }
+#else
+    (void)huart;
+    (void)Size;
+#endif
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+#if ESP8266_TCP_CONTROL_DEMO
+    if (huart->Instance == USART2)
+    {
+        esp8266_transport_uart_error(huart);
+    }
+#else
+    (void)huart;
+#endif
+}
 
 /**
  * @brief   重定向C库的printf函数到串口
