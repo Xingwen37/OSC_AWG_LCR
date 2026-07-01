@@ -4,6 +4,7 @@
 #include "data/osc_data.h"
 #include "models/model_osc_trigger_toolbar.h"
 #include "views/view_osc_trigger_toolbar.h"
+#include "presenters/presenter_osc_numeric_input.h"
 #include <stdint.h>
 
 static ui_channel_t trigger_source_channel(void)
@@ -67,6 +68,13 @@ static void level_event_cb(lv_event_t *e)
     view_osc_trigger_toolbar_update(NULL);
 }
 
+static void numeric_level_event_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+    presenter_osc_numeric_input_begin(OSC_NUMERIC_INPUT_TRIGGER_LEVEL,
+                                      trigger_source_channel());
+}
+
 void presenter_osc_trigger_toolbar_init(lv_obj_t *parent)
 {
     model_osc_trigger_toolbar_init();
@@ -80,6 +88,7 @@ void presenter_osc_trigger_toolbar_update(void)
 
 void event_init_osc_trigger_toolbar(void)
 {
+    lv_obj_add_event_cb(osc_trigger_value_level, numeric_level_event_cb, LV_EVENT_CLICKED, NULL);
     for (int i = 0; i < OSC_TRIGGER_MODE_COUNT; i++) {
         lv_obj_add_event_cb(osc_trigger_btn_mode[i], mode_event_cb, LV_EVENT_CLICKED,
                             (void *)(uintptr_t)i);

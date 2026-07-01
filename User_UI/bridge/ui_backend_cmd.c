@@ -175,6 +175,29 @@ uint32_t ui_backend_cmd_mark_timeouts(uint32_t now, uint32_t timeout_ms)
     return changed;
 }
 
+bool ui_backend_cmd_discard_queued(uint32_t seq)
+{
+    bool found = false;
+    UI_LOCK();
+    uint32_t old_count = s_count;
+    uint32_t old_head = s_head;
+    s_head = 0;
+    s_tail = 0;
+    s_count = 0;
+    for (uint32_t i = 0; i < old_count; i++) {
+        ui_backend_cmd_t cmd = s_queue[(old_head + i) % UI_BACKEND_CMD_QUEUE_CAPACITY];
+        if (cmd.seq == seq) {
+            found = true;
+            continue;
+        }
+        s_queue[s_tail] = cmd;
+        s_tail = (s_tail + 1) % UI_BACKEND_CMD_QUEUE_CAPACITY;
+        s_count++;
+    }
+    UI_UNLOCK();
+    return found;
+}
+
 bool ui_backend_cmd_status(uint32_t seq, ui_backend_cmd_status_t *out)
 {
     if (!out) return false;
@@ -228,6 +251,19 @@ ui_backend_result_t ui_backend_cmd_submit_value(ui_backend_domain_t domain,
                                                 int32_t value_i32,
                                                 uint32_t value_u32)
 {
+    return ui_backend_cmd_submit_value_tracked(domain, type, channel, param_id,
+                                               value_f32, value_i32, value_u32, NULL);
+}
+
+ui_backend_result_t ui_backend_cmd_submit_value_tracked(ui_backend_domain_t domain,
+                                                        ui_backend_cmd_type_t type,
+                                                        ui_channel_t channel,
+                                                        uint16_t param_id,
+                                                        float value_f32,
+                                                        int32_t value_i32,
+                                                        uint32_t value_u32,
+                                                        uint32_t *seq_out)
+{
     ui_backend_cmd_t cmd;
     memset(&cmd, 0, sizeof(cmd));
     cmd.domain = domain;
@@ -237,5 +273,7 @@ ui_backend_result_t ui_backend_cmd_submit_value(ui_backend_domain_t domain,
     cmd.value_f32 = value_f32;
     cmd.value_i32 = value_i32;
     cmd.value_u32 = value_u32;
-    return ui_backend_cmd_submit(&cmd);
+    ui_backend_result_t result = ui_backend_cmd_submit(&cmd);
+    if (seq_out) *seq_out = result == UI_BACKEND_OK ? cmd.seq : 0;
+    return result;
 }

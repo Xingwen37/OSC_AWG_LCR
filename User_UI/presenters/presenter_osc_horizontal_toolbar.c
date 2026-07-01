@@ -4,6 +4,7 @@
 #include "data/osc_data.h"
 #include "models/model_osc_horizontal_toolbar.h"
 #include "views/view_osc_horizontal_toolbar.h"
+#include "presenters/presenter_osc_numeric_input.h"
 #include <stdint.h>
 
 static const float s_time_scales[] = {
@@ -75,6 +76,13 @@ static void acquire_event_cb(lv_event_t *e)
     view_osc_horizontal_toolbar_update(NULL);
 }
 
+static void numeric_event_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+    presenter_osc_numeric_input_begin(
+        (osc_numeric_input_target_t)(uintptr_t)lv_event_get_user_data(e), UI_CH_NONE);
+}
+
 void presenter_osc_horizontal_toolbar_init(lv_obj_t *parent)
 {
     model_osc_horizontal_toolbar_init();
@@ -88,6 +96,10 @@ void presenter_osc_horizontal_toolbar_update(void)
 
 void event_init_osc_horizontal_toolbar(void)
 {
+    lv_obj_add_event_cb(osc_horizontal_value_pos, numeric_event_cb, LV_EVENT_CLICKED,
+                        (void *)(uintptr_t)OSC_NUMERIC_INPUT_TIME_OFFSET);
+    lv_obj_add_event_cb(osc_horizontal_value_time, numeric_event_cb, LV_EVENT_CLICKED,
+                        (void *)(uintptr_t)OSC_NUMERIC_INPUT_TIME_SCALE);
     lv_obj_add_event_cb(osc_horizontal_btn_time_dec, time_event_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
     lv_obj_add_event_cb(osc_horizontal_btn_time_inc, time_event_cb, LV_EVENT_CLICKED, (void *)(intptr_t)1);
     lv_obj_add_event_cb(osc_horizontal_btn_pos_dec, pos_event_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);

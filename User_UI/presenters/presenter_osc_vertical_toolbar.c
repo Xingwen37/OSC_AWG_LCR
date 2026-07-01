@@ -4,6 +4,7 @@
 #include "data/osc_data.h"
 #include "models/model_osc_vertical_toolbar.h"
 #include "views/view_osc_vertical_toolbar.h"
+#include "presenters/presenter_osc_numeric_input.h"
 #include <stdint.h>
 
 static const float s_voltage_scales[] = {
@@ -77,6 +78,15 @@ static void offset_event_cb(lv_event_t *e)
     view_osc_vertical_toolbar_update(NULL);
 }
 
+static void numeric_event_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+    ui_channel_t ch = osc_data_get_selected_channel();
+    if (ch >= UI_CH_COUNT) ch = UI_CH_1;
+    presenter_osc_numeric_input_begin(
+        (osc_numeric_input_target_t)(uintptr_t)lv_event_get_user_data(e), ch);
+}
+
 static void coupling_event_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
@@ -101,6 +111,10 @@ void presenter_osc_vertical_toolbar_update(void)
 
 void event_init_osc_vertical_toolbar(void)
 {
+    lv_obj_add_event_cb(osc_vertical_value_offset, numeric_event_cb, LV_EVENT_CLICKED,
+                        (void *)(uintptr_t)OSC_NUMERIC_INPUT_VOLTAGE_OFFSET);
+    lv_obj_add_event_cb(osc_vertical_value_scale, numeric_event_cb, LV_EVENT_CLICKED,
+                        (void *)(uintptr_t)OSC_NUMERIC_INPUT_VOLTAGE_SCALE);
     lv_obj_add_event_cb(osc_vertical_btn_ch[UI_CH_1], ch_event_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_CH_1);
     lv_obj_add_event_cb(osc_vertical_btn_ch[UI_CH_2], ch_event_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)UI_CH_2);
     lv_obj_add_event_cb(osc_vertical_btn_scale_dec, scale_event_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);

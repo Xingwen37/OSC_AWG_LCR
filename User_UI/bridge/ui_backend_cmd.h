@@ -72,6 +72,7 @@ uint32_t ui_backend_cmd_dropped_count(void);
 ui_backend_result_t ui_backend_cmd_ack(uint32_t seq, float actual_value, int32_t backend_code);
 ui_backend_result_t ui_backend_cmd_reject(uint32_t seq, ui_backend_result_t reason, int32_t backend_code);
 uint32_t ui_backend_cmd_mark_timeouts(uint32_t now_ms, uint32_t timeout_ms);
+bool ui_backend_cmd_discard_queued(uint32_t seq);
 bool ui_backend_cmd_status(uint32_t seq, ui_backend_cmd_status_t *out);
 bool ui_backend_cmd_latest_status(ui_backend_domain_t domain,
                                   ui_backend_cmd_type_t type,
@@ -86,5 +87,13 @@ ui_backend_result_t ui_backend_cmd_submit_value(ui_backend_domain_t domain,
                                                 float value_f32,
                                                 int32_t value_i32,
                                                 uint32_t value_u32);
+ui_backend_result_t ui_backend_cmd_submit_value_tracked(ui_backend_domain_t domain,
+                                                        ui_backend_cmd_type_t type,
+                                                        ui_channel_t channel,
+                                                        uint16_t param_id,
+                                                        float value_f32,
+                                                        int32_t value_i32,
+                                                        uint32_t value_u32,
+                                                        uint32_t *seq_out);
 
 #endif /* UI_BACKEND_CMD_H */

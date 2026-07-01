@@ -5,6 +5,7 @@
 #include "models/model_osc_channel_dialog.h"
 #include "models/model_osc_toolbar.h"
 #include "presenters/presenter_osc_channel_measure_dialog.h"
+#include "presenters/presenter_osc_numeric_input.h"
 #include "views/view_osc_channel_dialog.h"
 #include "views/view_osc_toolbar.h"
 #include "views/view_osc_wave_display.h"
@@ -61,7 +62,10 @@ static void apply_scale(ui_channel_t channel, float value)
 
 static void close_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) == LV_EVENT_CLICKED) presenter_osc_channel_dialog_close();
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
+        presenter_osc_numeric_input_force_cancel();
+        presenter_osc_channel_dialog_close();
+    }
 }
 
 static void tab_event_cb(lv_event_t *event)
@@ -70,8 +74,17 @@ static void tab_event_cb(lv_event_t *event)
     ui_channel_t channel = (ui_channel_t)(uintptr_t)lv_event_get_user_data(event);
     if (channel >= UI_CH_COUNT) return;
 
+    presenter_osc_numeric_input_force_cancel();
     osc_data_set_selected_channel(channel);
     view_osc_channel_dialog_update();
+}
+
+static void numeric_value_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
+    presenter_osc_numeric_input_begin(
+        (osc_numeric_input_target_t)(uintptr_t)lv_event_get_user_data(event),
+        selected_channel_or_default());
 }
 
 static void display_event_cb(lv_event_t *event)
@@ -160,6 +173,7 @@ void presenter_osc_channel_dialog_open(ui_channel_t channel)
 
 void presenter_osc_channel_dialog_close(void)
 {
+    presenter_osc_numeric_input_force_cancel();
     model_osc_channel_dialog_set_visible(false);
     view_osc_channel_dialog_set_visible(false);
     view_osc_wave_display_set_cursor_blocker(OSC_CURSOR_BLOCKER_CHANNEL_CONFIG, false);
@@ -194,6 +208,10 @@ void event_init_osc_channel_dialog(void)
                         (void *)(intptr_t)-1);
     lv_obj_add_event_cb(osc_channel_dialog_offset_inc_btn, offset_step_event_cb, LV_EVENT_CLICKED,
                         (void *)(intptr_t)1);
+    lv_obj_add_event_cb(osc_channel_dialog_scale_value, numeric_value_event_cb, LV_EVENT_CLICKED,
+                        (void *)(uintptr_t)OSC_NUMERIC_INPUT_VOLTAGE_SCALE);
+    lv_obj_add_event_cb(osc_channel_dialog_offset_value, numeric_value_event_cb, LV_EVENT_CLICKED,
+                        (void *)(uintptr_t)OSC_NUMERIC_INPUT_VOLTAGE_OFFSET);
     lv_obj_add_event_cb(osc_channel_dialog_probe_gain_btn, probe_gain_event_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(osc_channel_dialog_measure_btn, measure_event_cb, LV_EVENT_CLICKED, NULL);
     for (int i = 0; i < OSC_COUPLING_COUNT; i++) {

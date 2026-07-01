@@ -1,10 +1,50 @@
 #include "bridge/ui_backend_data.h"
+#include "data/ui_sync.h"
+static ui_backend_osc_numeric_capabilities_t s_osc_capabilities;
+static bool s_capabilities_initialized;
+
+static void init_default_osc_capabilities(void)
+{
+    if (s_capabilities_initialized) return;
+    const ui_backend_numeric_range_t voltage_scale = {0.01f, 10.0f, 0.001f};
+    const ui_backend_numeric_range_t voltage_value = {-50.0f, 50.0f, 0.001f};
+    for (int ch = 0; ch < UI_CH_COUNT; ch++) {
+        s_osc_capabilities.voltage_scale[ch] = voltage_scale;
+        s_osc_capabilities.voltage_offset[ch] = voltage_value;
+        s_osc_capabilities.trigger_level[ch] = voltage_value;
+    }
+    s_osc_capabilities.time_scale =
+        (ui_backend_numeric_range_t){0.000001f, 0.1f, 0.000000001f};
+    s_osc_capabilities.time_offset =
+        (ui_backend_numeric_range_t){-0.5f, 0.5f, 0.000000001f};
+    s_capabilities_initialized = true;
+}
 
 void ui_backend_data_init_once(void)
 {
+    init_default_osc_capabilities();
     osc_data_init_once();
     awg_data_init_once();
     lcr_data_init_once();
+}
+
+void ui_backend_data_set_osc_numeric_capabilities(
+    const ui_backend_osc_numeric_capabilities_t *capabilities)
+{
+    if (!capabilities) return;
+    UI_LOCK();
+    s_osc_capabilities = *capabilities;
+    s_capabilities_initialized = true;
+    UI_UNLOCK();
+}
+
+void ui_backend_data_get_osc_numeric_capabilities(
+    ui_backend_osc_numeric_capabilities_t *capabilities)
+{
+    if (!capabilities) return;
+    UI_LOCK();
+    *capabilities = s_osc_capabilities;
+    UI_UNLOCK();
 }
 
 void ui_backend_data_set_osc_measurement(ui_channel_t ch, int data_index, float value)

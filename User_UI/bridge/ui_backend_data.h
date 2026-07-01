@@ -8,13 +8,31 @@
 #include "data/osc_data.h"
 #include <stdint.h>
 
+typedef struct {
+    float minimum;
+    float maximum;
+    float resolution;
+} ui_backend_numeric_range_t;
+
+typedef struct {
+    ui_backend_numeric_range_t voltage_scale[UI_CH_COUNT];
+    ui_backend_numeric_range_t voltage_offset[UI_CH_COUNT];
+    ui_backend_numeric_range_t trigger_level[UI_CH_COUNT];
+    ui_backend_numeric_range_t time_scale;
+    ui_backend_numeric_range_t time_offset;
+} ui_backend_osc_numeric_capabilities_t;
+
 /* Backend-owned display cache API.
- * The backend writes measured/actual state here; GUI views read snapshots from data/*.h.
+ * The backend writes measured/actual state here; GUI views read data-layer snapshots.
  * Presenters should use ui_backend_cmd for hardware control intent instead of treating
  * these setters as command delivery.
  */
 
 void ui_backend_data_init_once(void);
+void ui_backend_data_set_osc_numeric_capabilities(
+    const ui_backend_osc_numeric_capabilities_t *capabilities);
+void ui_backend_data_get_osc_numeric_capabilities(
+    ui_backend_osc_numeric_capabilities_t *capabilities);
 
 void ui_backend_data_set_osc_measurement(ui_channel_t ch, int data_index, float value);
 void ui_backend_data_set_osc_measure_types(ui_channel_t ch, uint16_t meas_types);

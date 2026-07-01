@@ -5,6 +5,7 @@
 #include "../presenters/presenter_awg_config_modal.h"
 #include "../presenters/presenter_osc_channel_dialog.h"
 #include "../presenters/presenter_osc_channel_measure_dialog.h"
+#include "../presenters/presenter_osc_numeric_input.h"
 #include "../views/view_awg_toolbar.h"
 #include "../views/view_lcr_panel.h"
 #include "../views/view_lcr_toolbar.h"
@@ -17,6 +18,7 @@ void event_init_osc_navigation(void)
 
 void handle_sidebar_module_change(ui_sidebar_module_t module)
 {
+    presenter_osc_numeric_input_force_cancel();
     bool show_osc = module == UI_SIDEBAR_OSC;
     bool show_lcr = module == UI_SIDEBAR_LCR;
     if (show_lcr) {
