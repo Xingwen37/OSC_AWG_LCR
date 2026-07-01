@@ -1,0 +1,29 @@
+set log_output to "openocd-run-from-ram.log"
+Warn : DEPRECATED: auto-selecting transport "swd (dapdirect)". Use 'transport select swd' to suppress this message.
+DEPRECATED! use 'gdb port', not 'gdb_port'
+DEPRECATED! use 'telnet port', not 'telnet_port'
+DEPRECATED! use 'tcl port' not 'tcl_port'
+Info : tcl server disabled
+Info : telnet server disabled
+Info : STLINK V2J46S7 (API v2) VID:PID 0483:3748
+Info : Target voltage: 3.200533
+Info : Unable to match requested speed 8000 kHz, using 4000 kHz
+Info : Unable to match requested speed 8000 kHz, using 4000 kHz
+Info : clock speed 4000 kHz
+Info : SWD DPIDR 0x6ba02477
+Info : [stm32n6x.ap0] Examination succeed
+Info : [stm32n6x.cpu] Cortex-M55 r1p1 processor detected
+Info : [stm32n6x.cpu] target has 8 breakpoints, 8 watchpoints
+stm32n6x.cpu in Secure state
+Info : [stm32n6x.cpu] Examination succeed
+Info : [stm32n6x.ap0] gdb port disabled
+Info : [stm32n6x.cpu] starting gdb server on 3333
+Info : Listening on port 3333 for gdb connections
+Info : accepting 'gdb' connection on tcp/3333
+[stm32n6x.cpu] halted due to debug-request, current mode: Handler PendSV
+xPSR: 0x4100000e pc: 0x34000834 msp: 0x341fffa0
+Info : New GDB Connection: 1, Target stm32n6x.cpu, state: halted
+[stm32n6x.cpu] halted due to debug-request, current mode: Thread 
+xPSR: 0x81000000 pc: 0x18003a1a msp: 0x341037a0
+force hard breakpoints
+Info : dropped 'gdb' connection
