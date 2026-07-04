@@ -43,6 +43,7 @@
 #include "lvgl.h"
 #include "core/ui_kernel.h"
 #include "tp_reset.h"
+#include "ad9288_test.h"
 #include "ad9708_test.h"
 #include "dac8562_test.h"
 #include "fs_sdnand_test.h"
@@ -97,6 +98,10 @@
 
 #ifndef AD9708_SCOPE_SWEEP_TEST
 #define AD9708_SCOPE_SWEEP_TEST 0
+#endif
+
+#ifndef AD9288_SCOPE_STARTUP_TEST
+#define AD9288_SCOPE_STARTUP_TEST 0
 #endif
 
 #ifndef FS_SDNAND_STARTUP_TEST
@@ -246,6 +251,9 @@ int main(void)
 #endif
 #if AD9708_SCOPE_SWEEP_TEST
   ad9708_scope_sweep_test();
+#endif
+#if AD9288_SCOPE_STARTUP_TEST
+  ad9288_scope_startup_test();
 #endif
 #if FS_SDNAND_STARTUP_TEST
   fs_sdnand_startup_test();

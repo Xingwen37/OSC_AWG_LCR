@@ -9,34 +9,14 @@
 
 #include "dac8562_test.h"
 
+#include "ac7100b_ad_da_regs.h"
 #include "fpga_axil.h"
 #include "spi.h"
 
-#define AD_DA_BASE_ADDR                 0x00200000UL
-#define AD_DA_ID_ADDR                   (AD_DA_BASE_ADDR + 0x0000UL)
-#define AD_DA_VERSION_ADDR              (AD_DA_BASE_ADDR + 0x0004UL)
-#define DAC8562_CONTROL_ADDR            (AD_DA_BASE_ADDR + 0x0020UL)
-#define DAC8562_DATA_A_ADDR             (AD_DA_BASE_ADDR + 0x0024UL)
-#define DAC8562_DATA_B_ADDR             (AD_DA_BASE_ADDR + 0x0028UL)
-#define DAC8562_STATUS_ADDR             (AD_DA_BASE_ADDR + 0x002CUL)
-#define DAC8562_APPLIED_A_ADDR          (AD_DA_BASE_ADDR + 0x0030UL)
-#define DAC8562_APPLIED_B_ADDR          (AD_DA_BASE_ADDR + 0x0034UL)
-#define DAC8562_UPDATE_COUNT_ADDR       (AD_DA_BASE_ADDR + 0x0038UL)
-
-#define AD_DA_ID_VALUE                  0x41444441UL
-#define AD_DA_VERSION_VALUE             0x00020000UL
-#define DAC8562_STATUS_BUSY             (1UL << 0)
-#define DAC8562_STATUS_INITIALIZED      (1UL << 1)
-#define DAC8562_STATUS_ERROR            (1UL << 2)
-#define DAC8562_STATUS_PENDING_A        (1UL << 3)
-#define DAC8562_STATUS_PENDING_B        (1UL << 4)
 #define DAC8562_CONTROL_MODE_MANUAL     0x00000000UL
-#define DAC8562_CONTROL_UPDATE_ALL      (1UL << 10)
-#define DAC8562_CONTROL_ZERO_ALL        (1UL << 12)
-#define DAC8562_CONTROL_CLEAR_ERROR     (1UL << 13)
-#define DAC8562_IDLE_MASK               (DAC8562_STATUS_BUSY | \
-                                         DAC8562_STATUS_PENDING_A | \
-                                         DAC8562_STATUS_PENDING_B)
+#define DAC8562_IDLE_MASK               (AC7100B_DAC8562_STATUS_BUSY | \
+                                         AC7100B_DAC8562_STATUS_PENDING_A | \
+                                         AC7100B_DAC8562_STATUS_PENDING_B)
 #define DAC8562_WAIT_RETRIES            100U
 #define DAC8562_WAIT_DELAY_MS           2U
 
@@ -76,7 +56,9 @@ static dac8562_test_result_t fail_test(dac8562_test_error_t error)
 
 static HAL_StatusTypeDef read_status(fpga_axil_channel_t *ch, uint32_t *status)
 {
-  HAL_StatusTypeDef ret = fpga_axil_read32(ch, DAC8562_STATUS_ADDR, status);
+  HAL_StatusTypeDef ret = fpga_axil_read32(ch,
+                                           AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_STATUS),
+                                           status);
   if (ret == HAL_OK)
   {
     g_dac8562_test_status = *status;
@@ -106,8 +88,10 @@ static HAL_StatusTypeDef wait_status_mask(fpga_axil_channel_t *ch,
 
 static HAL_StatusTypeDef wait_ready(fpga_axil_channel_t *ch)
 {
-  return wait_status_mask(ch, DAC8562_STATUS_BUSY | DAC8562_STATUS_INITIALIZED,
-                          DAC8562_STATUS_INITIALIZED);
+  return wait_status_mask(ch,
+                          AC7100B_DAC8562_STATUS_BUSY |
+                          AC7100B_DAC8562_STATUS_INITIALIZED,
+                          AC7100B_DAC8562_STATUS_INITIALIZED);
 }
 
 static HAL_StatusTypeDef wait_idle(fpga_axil_channel_t *ch)
@@ -117,8 +101,10 @@ static HAL_StatusTypeDef wait_idle(fpga_axil_channel_t *ch)
 
 static HAL_StatusTypeDef dac8562_clear_error(fpga_axil_channel_t *ch)
 {
-  return fpga_axil_write32(ch, DAC8562_CONTROL_ADDR,
-                           DAC8562_CONTROL_MODE_MANUAL | DAC8562_CONTROL_CLEAR_ERROR,
+  return fpga_axil_write32(ch,
+                           AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_CONTROL),
+                           DAC8562_CONTROL_MODE_MANUAL |
+                           AC7100B_DAC8562_CONTROL_CLEAR_ERROR,
                            0xFU);
 }
 
@@ -134,16 +120,19 @@ static HAL_StatusTypeDef dac8562_set_codes_on_channel(fpga_axil_channel_t *ch,
   {
     return HAL_ERROR;
   }
-  if (fpga_axil_write32(ch, DAC8562_DATA_A_ADDR, code_a, 0x3U) != HAL_OK)
+  if (fpga_axil_write32(ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_DATA_A),
+                        code_a, 0x3U) != HAL_OK)
   {
     return HAL_ERROR;
   }
-  if (fpga_axil_write32(ch, DAC8562_DATA_B_ADDR, code_b, 0x3U) != HAL_OK)
+  if (fpga_axil_write32(ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_DATA_B),
+                        code_b, 0x3U) != HAL_OK)
   {
     return HAL_ERROR;
   }
-  if (fpga_axil_write32(ch, DAC8562_CONTROL_ADDR,
-                        DAC8562_CONTROL_MODE_MANUAL | DAC8562_CONTROL_UPDATE_ALL,
+  if (fpga_axil_write32(ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_CONTROL),
+                        DAC8562_CONTROL_MODE_MANUAL |
+                        AC7100B_DAC8562_CONTROL_UPDATE_ALL,
                         0xFU) != HAL_OK)
   {
     return HAL_ERROR;
@@ -157,8 +146,9 @@ static HAL_StatusTypeDef dac8562_zero_outputs_on_channel(fpga_axil_channel_t *ch
   {
     return HAL_TIMEOUT;
   }
-  if (fpga_axil_write32(ch, DAC8562_CONTROL_ADDR,
-                        DAC8562_CONTROL_MODE_MANUAL | DAC8562_CONTROL_ZERO_ALL,
+  if (fpga_axil_write32(ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_CONTROL),
+                        DAC8562_CONTROL_MODE_MANUAL |
+                        AC7100B_DAC8562_CONTROL_ZERO_ALL,
                         0xFU) != HAL_OK)
   {
     return HAL_ERROR;
@@ -230,21 +220,21 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
-  if (fpga_axil_read32(&ch, AD_DA_ID_ADDR, &data) != HAL_OK)
+  if (fpga_axil_read32(&ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_ID), &data) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
   g_dac8562_test_id = data;
-  if (data != AD_DA_ID_VALUE)
+  if (data != AC7100B_AD_DA_ID_VALUE)
   {
     return fail_test(DAC8562_TEST_ERR_ID);
   }
-  if (fpga_axil_read32(&ch, AD_DA_VERSION_ADDR, &data) != HAL_OK)
+  if (fpga_axil_read32(&ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_VERSION), &data) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
   g_dac8562_test_version = data;
-  if (data != AD_DA_VERSION_VALUE)
+  if (data != AC7100B_AD_DA_VERSION_VALUE)
   {
     return fail_test(DAC8562_TEST_ERR_VERSION);
   }
@@ -256,7 +246,9 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
-  if (fpga_axil_read32(&ch, DAC8562_UPDATE_COUNT_ADDR, &data) == HAL_OK)
+  if (fpga_axil_read32(&ch,
+                       AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_UPDATE_COUNT),
+                       &data) == HAL_OK)
   {
     g_dac8562_test_update_count_before = data;
   }
@@ -265,7 +257,8 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_UPDATE_TIMEOUT);
   }
-  if (fpga_axil_read32(&ch, DAC8562_DATA_A_ADDR, &data) != HAL_OK)
+  if (fpga_axil_read32(&ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_DATA_A),
+                       &data) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
@@ -274,7 +267,8 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_DATA_A);
   }
-  if (fpga_axil_read32(&ch, DAC8562_DATA_B_ADDR, &data) != HAL_OK)
+  if (fpga_axil_read32(&ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_DATA_B),
+                       &data) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
@@ -287,11 +281,12 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
-  if ((data & (DAC8562_STATUS_ERROR | DAC8562_IDLE_MASK)) != 0U)
+  if ((data & (AC7100B_DAC8562_STATUS_ERROR | DAC8562_IDLE_MASK)) != 0U)
   {
     return fail_test(DAC8562_TEST_ERR_STATUS);
   }
-  if (fpga_axil_read32(&ch, DAC8562_APPLIED_A_ADDR, &data) != HAL_OK)
+  if (fpga_axil_read32(&ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_APPLIED_A),
+                       &data) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
@@ -300,7 +295,8 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_APPLIED_A);
   }
-  if (fpga_axil_read32(&ch, DAC8562_APPLIED_B_ADDR, &data) != HAL_OK)
+  if (fpga_axil_read32(&ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_APPLIED_B),
+                       &data) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
@@ -309,7 +305,9 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_APPLIED_B);
   }
-  if (fpga_axil_read32(&ch, DAC8562_UPDATE_COUNT_ADDR, &data) == HAL_OK)
+  if (fpga_axil_read32(&ch,
+                       AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_UPDATE_COUNT),
+                       &data) == HAL_OK)
   {
     g_dac8562_test_update_count = data;
   }
@@ -327,11 +325,12 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
   g_dac8562_test_zero_status = data;
-  if ((data & (DAC8562_STATUS_ERROR | DAC8562_IDLE_MASK)) != 0U)
+  if ((data & (AC7100B_DAC8562_STATUS_ERROR | DAC8562_IDLE_MASK)) != 0U)
   {
     return fail_test(DAC8562_TEST_ERR_STATUS);
   }
-  if (fpga_axil_read32(&ch, DAC8562_APPLIED_A_ADDR, &data) != HAL_OK)
+  if (fpga_axil_read32(&ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_APPLIED_A),
+                       &data) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
@@ -340,7 +339,8 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_ZERO_A);
   }
-  if (fpga_axil_read32(&ch, DAC8562_APPLIED_B_ADDR, &data) != HAL_OK)
+  if (fpga_axil_read32(&ch, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_APPLIED_B),
+                       &data) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
@@ -349,7 +349,9 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   {
     return fail_test(DAC8562_TEST_ERR_ZERO_B);
   }
-  if (fpga_axil_read32(&ch, DAC8562_UPDATE_COUNT_ADDR, &data) == HAL_OK)
+  if (fpga_axil_read32(&ch,
+                       AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC8562_UPDATE_COUNT),
+                       &data) == HAL_OK)
   {
     g_dac8562_test_update_count = data;
   }

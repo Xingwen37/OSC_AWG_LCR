@@ -62,6 +62,8 @@ typedef struct
   uint8_t offset;
   uint8_t duty;
   uint16_t phase_offset;
+  /* Compatibility field name. With ac7100b_ad_da_regs v0x00040000 this carries
+   * the desired output frequency in Hz, not the retired waveform-table Q16 step. */
   uint32_t step_q16;
 } ad9708_channel_config_t;
 
