@@ -26,6 +26,8 @@
 #define UI_FPGA_AWG_DEFAULT_FREQ_HZ  10000UL
 #define UI_FPGA_AWG_AMPLITUDE_CODE   255U
 #define UI_FPGA_AWG_OFFSET_CODE      128U
+#define UI_FPGA_ADC_DEBUG_PHASE_A    1UL
+#define UI_FPGA_ADC_DEBUG_PHASE_B    1UL
 
 enum {
     UI_FPGA_ERR_NONE = 0,
@@ -340,6 +342,22 @@ static int32_t clamp_adc_code(float value)
     return (int32_t)(value >= 0.0f ? value + 0.5f : value - 0.5f);
 }
 
+static float osc_input_full_scale_volts(ui_channel_t ch)
+{
+    if (ch >= UI_CH_COUNT)
+    {
+        return 5.12f;
+    }
+    return s_backend.osc_x1_range[ch] ? 0.512f : 5.12f;
+}
+
+static int32_t trigger_voltage_to_code(ui_channel_t ch, float voltage)
+{
+    float full_scale = osc_input_full_scale_volts(ch);
+    float code = voltage * (128.0f / full_scale);
+    return clamp_adc_code(code);
+}
+
 static uint32_t build_trigger_cfg(void)
 {
     return trigger_source_bits() |
@@ -375,9 +393,31 @@ static uint32_t build_adc_frontend(void)
     return value;
 }
 
+static uint32_t build_adc_debug(void)
+{
+    return (UI_FPGA_ADC_DEBUG_PHASE_A & 0x1UL) |
+           ((UI_FPGA_ADC_DEBUG_PHASE_B & 0x1UL) << 1U);
+}
+
+static HAL_StatusTypeDef write_adc_debug(void)
+{
+    if (ensure_osc_ready() != HAL_OK) return HAL_ERROR;
+    if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_ADC_DEBUG,
+                build_adc_debug()) != HAL_OK)
+    {
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_SPI;
+        return HAL_ERROR;
+    }
+    return HAL_OK;
+}
+
 static HAL_StatusTypeDef write_adc_frontend(void)
 {
     if (ensure_osc_ready() != HAL_OK) return HAL_ERROR;
+    if (write_adc_debug() != HAL_OK)
+    {
+        return HAL_ERROR;
+    }
     if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_ADC_FRONTEND,
                 build_adc_frontend()) != HAL_OK)
     {
@@ -524,13 +564,16 @@ static HAL_StatusTypeDef run_scope_capture(bool force_trigger, uint32_t timeout_
     uint32_t single_start;
     uint32_t status = 0UL;
     uint32_t count;
-    int32_t trig_a = clamp_adc_code(osc_data_get_trigger_level(UI_CH_1));
-    int32_t trig_b = clamp_adc_code(osc_data_get_trigger_level(UI_CH_2));
+    int32_t trig_a = trigger_voltage_to_code(UI_CH_1,
+                                             osc_data_get_trigger_level(UI_CH_1));
+    int32_t trig_b = trigger_voltage_to_code(UI_CH_2,
+                                             osc_data_get_trigger_level(UI_CH_2));
 
     if (ensure_osc_ready() != HAL_OK) return HAL_ERROR;
     single_start = HAL_GetTick();
 
-    if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_ADC_FRONTEND,
+    if (write_adc_debug() != HAL_OK ||
+        write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_ADC_FRONTEND,
                 build_adc_frontend()) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_MODE, AC7100B_MODE_AWG) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_CONTROL, AC7100B_CONTROL_ENABLE) != HAL_OK ||
@@ -693,7 +736,7 @@ static HAL_StatusTypeDef handle_osc_command(const ui_backend_cmd_t *cmd, float *
         if (ensure_osc_ready() != HAL_OK) return HAL_ERROR;
         if (cmd->channel == UI_CH_2)
         {
-            int32_t code_b = clamp_adc_code(cmd->value_f32);
+            int32_t code_b = trigger_voltage_to_code(UI_CH_2, cmd->value_f32);
             if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_B_TRIGGER_LEVEL,
                         (uint32_t)code_b) != HAL_OK)
             {
@@ -703,7 +746,7 @@ static HAL_StatusTypeDef handle_osc_command(const ui_backend_cmd_t *cmd, float *
         }
         else
         {
-            int32_t code_a = clamp_adc_code(cmd->value_f32);
+            int32_t code_a = trigger_voltage_to_code(UI_CH_1, cmd->value_f32);
             if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_A_TRIGGER_LEVEL,
                         (uint32_t)code_a) != HAL_OK)
             {

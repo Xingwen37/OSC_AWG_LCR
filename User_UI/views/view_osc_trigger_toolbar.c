@@ -20,6 +20,11 @@ static lv_obj_t *s_status_value;
 static const char *s_source_text[OSC_TRIGGER_SOURCE_COUNT] = {"CH1", "CH2"};
 static const char *s_slope_text[OSC_TRIGGER_SLOPE_COUNT] = {"_/", "\\_"};
 
+static ui_channel_t trigger_source_channel(const osc_state_t *state)
+{
+    return state->trigger_source == OSC_TRIGGER_SOURCE_CH2 ? UI_CH_2 : UI_CH_1;
+}
+
 static lv_obj_t *create_container(lv_obj_t *parent)
 {
     lv_obj_t *container = lv_obj_create(parent);
@@ -163,7 +168,10 @@ void view_osc_trigger_toolbar_update(lv_obj_t *container)
     (void)container;
 
     osc_state_t s;
+    char level_text[24];
+    ui_channel_t trigger_ch;
     osc_data_snapshot(&s);
+    trigger_ch = trigger_source_channel(&s);
 
     osc_trigger_mode_t mode = s.trigger_mode;
     osc_trigger_slope_t slope = s.trigger_slope;
@@ -202,5 +210,6 @@ void view_osc_trigger_toolbar_update(lv_obj_t *container)
 
     lv_label_set_text(s_status_value, s.is_running ? "RUN" : "STOP");
     lv_obj_set_style_text_color(s_status_value, lv_color_hex(s.is_running ? UI_BTN_COLOR_RUN : UI_BTN_COLOR_STOP), 0);
-    lv_label_set_text(osc_trigger_value_level, "Level");
+    snprintf(level_text, sizeof(level_text), "%+.3fV", s.trigger_level[trigger_ch]);
+    lv_label_set_text(osc_trigger_value_level, level_text);
 }
