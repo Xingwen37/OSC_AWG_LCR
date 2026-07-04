@@ -35,6 +35,7 @@ static lv_obj_t *s_preview_lines[UI_CH_COUNT];
 static lv_obj_t *s_freq_unit_labels[UI_CH_COUNT];
 static lv_obj_t *s_vpp_unit_labels[UI_CH_COUNT];
 static lv_obj_t *s_offset_unit_labels[UI_CH_COUNT];
+static lv_obj_t *s_level_note_labels[UI_CH_COUNT];
 static lv_point_precise_t s_preview_points[UI_CH_COUNT][PREVIEW_POINT_COUNT];
 static bool s_edit_active;
 static ui_channel_t s_edit_channel = UI_CH_1;
@@ -374,6 +375,10 @@ static void create_channel_panel(lv_obj_t *parent, ui_channel_t channel, int32_t
                                                               &s_offset_unit_labels[channel],
                                                               &awg_config_modal_level_mode_btns[channel][1],
                                                               &awg_config_modal_level_mode_btns[channel][3]);
+    s_level_note_labels[channel] = create_label(panel, "Level UI only", 74, 188,
+                                                0x879198, &lv_font_montserrat_12);
+    lv_obj_set_width(s_level_note_labels[channel], 160);
+    lv_obj_set_style_text_align(s_level_note_labels[channel], LV_TEXT_ALIGN_CENTER, 0);
 
     create_label(panel, "Phase", 46, 202, 0xD4DADD, &font_montserrat_14);
     awg_config_modal_phase_values[channel] = create_button(panel, "0.00 deg", 91, 197, 91, 30);

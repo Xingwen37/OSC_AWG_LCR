@@ -2,6 +2,7 @@
 
 #include "led.h"
 #include "fpga_spi_loopback.h"
+#include "bridge/ui_fpga_backend.h"
 #include "lvgl.h"
 #include "esp8266_tcp_control_demo.h"
 #include "usart.h"
@@ -9,6 +10,7 @@
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
 #define GUI_THREAD_PRIORITY     5
 #define TEST_THREAD_STACK_SIZE  2048
+#define FPGA_BACKEND_THREAD_STACK_SIZE 4096
 #define WIFI_DEMO_THREAD_STACK_SIZE 4096
 #ifndef FPGA_SPI_LOOPBACK_IN_GUI_THREAD
 #define FPGA_SPI_LOOPBACK_IN_GUI_THREAD 0
@@ -18,6 +20,7 @@
 #endif
 #define LED0_THREAD_PRIORITY    10
 #define LED1_THREAD_PRIORITY    11
+#define FPGA_BACKEND_THREAD_PRIORITY 8
 #define WORKER_THREAD_PRIORITY  12
 #define MONITOR_THREAD_PRIORITY 13
 #define WIFI_DEMO_THREAD_PRIORITY 14
@@ -25,6 +28,7 @@
 static TX_THREAD gui_thread;
 static TX_THREAD led0_thread;
 static TX_THREAD led1_thread;
+static TX_THREAD fpga_backend_thread;
 static TX_THREAD worker_thread;
 static TX_THREAD monitor_thread;
 #if ESP8266_TCP_CONTROL_DEMO
@@ -76,6 +80,12 @@ UINT app_threadx_init(VOID *memory_ptr)
     status = create_thread_from_pool(byte_pool, &led1_thread, "LED1 Thread",
                                      led1_thread_entry, 0,
                                      TEST_THREAD_STACK_SIZE, LED1_THREAD_PRIORITY);
+    if (status != TX_SUCCESS) return status;
+
+    status = create_thread_from_pool(byte_pool, &fpga_backend_thread, "FPGA UI Backend",
+                                     ui_fpga_backend_thread_entry, 0,
+                                     FPGA_BACKEND_THREAD_STACK_SIZE,
+                                     FPGA_BACKEND_THREAD_PRIORITY);
     if (status != TX_SUCCESS) return status;
 
     status = create_thread_from_pool(byte_pool, &worker_thread, "Worker Thread",

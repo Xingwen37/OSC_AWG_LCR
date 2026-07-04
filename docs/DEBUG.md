@@ -5,6 +5,10 @@ LRUN 链接脚本)—— Release 配置是 Flash boot,FSBL 已经接管硬件,�
 
 整条链路:**Cortex-Debug 扩展 + xPack OpenOCD 0.12.0-7(注入 N6 target cfg) + arm-none-eabi-gdb**。
 
+> 本文中的 OpenOCD 只服务于 F5 断点、单步和寄存器观察。固件烧录、RAM 启动及
+> 硬件验证统一使用 STM32CubeProgrammer CLI；不要用 OpenOCD 替代 CubeProgrammer
+> 执行 `Run from RAM`。
+
 ---
 
 ## 流程速查
@@ -150,8 +154,8 @@ Cortex-Debug 默认的启动序列(`monitor reset halt → load → monitor rese
 ```
 
 **第 7、8 步是核心**:从 vector table(linker script 把它放在 0x34000400)取
-初始 SP 和 Reset_Handler 入口,跟 **Run from RAM (Debug)** task 的 OpenOCD+GDB
-下载路线同款逻辑。boot ROM 不参与,直接从我们的 Reset_Handler 接管。
+初始 SP 和 Reset_Handler 入口。这里是交互式调试器内部的启动逻辑；
+**Run from RAM (Debug)** task 则由 STM32CubeProgrammer CLI 完成下载和启动。
 
 **第 2 步 + 第 9 步**:见下面 "硬件断点 vs 软件断点"。
 

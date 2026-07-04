@@ -84,8 +84,8 @@ static void compute_osc_wave_points(lv_point_precise_t *pts, const uint8_t *data
         return;
     }
 
-    float display_len = OSC_DISPLAY_DATA_LEN;
-    uint32_t data_center = OSC_TEST_DATA_LEN / 2;
+    float display_len = (len < OSC_DISPLAY_DATA_LEN) ? (float)len : (float)OSC_DISPLAY_DATA_LEN;
+    uint32_t data_center = len / 2U;
     float height_half = height / 2.0f;
     float height_div_10 = height / 10.0f;
     float width_float = (float)width;

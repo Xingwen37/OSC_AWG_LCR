@@ -18,15 +18,19 @@
 #define FPGA_AXIL_CMD_READ_MAILBOX    0x20U
 #define FPGA_AXIL_CMD_WRITE           0x30U
 #define FPGA_AXIL_CMD_READ            0x31U
+#define FPGA_AXIL_CMD_SCOPE_BLOCK_READ 0x40U
 #define FPGA_AXIL_ACK_OK              0x5EU
 #define FPGA_AXIL_TIMEOUT_MS          1000U
 #define FPGA_AXIL_RSP_LEN             12U
+#define FPGA_AXIL_SCOPE_BLOCK_MAX_SAMPLES 128U
+#define FPGA_AXIL_SCOPE_BLOCK_RSP_OVERHEAD 12U
 #define FPGA_AXIL_RSP_MARKER          0x53U
 #ifndef FPGA_AXIL_USE_GPDMA
 #define FPGA_AXIL_USE_GPDMA           1U
 #endif
 #define FPGA_AXIL_RESPONSE_RETRIES    100U
-#define FPGA_AXIL_MAX_PAYLOAD         64U
+#define FPGA_AXIL_MAX_PAYLOAD         (FPGA_AXIL_SCOPE_BLOCK_RSP_OVERHEAD + \
+                                       (FPGA_AXIL_SCOPE_BLOCK_MAX_SAMPLES * 2U))
 #define FPGA_AXIL_FRAME_HDR_LEN       6U
 #define FPGA_AXIL_FRAME_CRC_LEN       4U
 #define FPGA_AXIL_FRAME_ACK_LEN       1U
@@ -37,6 +41,24 @@ static uint8_t s_tx_frame[FPGA_AXIL_MAX_FRAME_LEN] GPDMA_BUFFER;
 static uint8_t s_rx_frame[FPGA_AXIL_MAX_FRAME_LEN] GPDMA_BUFFER;
 
 volatile uint32_t g_fpga_axil_debug[6];
+volatile uint32_t g_fpga_axil_error_debug[8];
+
+static uint32_t load_le32(const uint8_t *p);
+
+static void capture_error_debug(uint32_t stage, const fpga_axil_channel_t *ch)
+{
+  const uint8_t *response = &s_rx_frame[FPGA_AXIL_FRAME_HDR_LEN];
+  g_fpga_axil_error_debug[0] = stage;
+  g_fpga_axil_error_debug[1] = ((uint32_t)ch->pending_cmd << 24) |
+                               ((uint32_t)ch->pending_seq << 16) |
+                               (ch->response_retries & 0xFFFFUL);
+  g_fpga_axil_error_debug[2] = load_le32(&response[0]);
+  g_fpga_axil_error_debug[3] = load_le32(&response[4]);
+  g_fpga_axil_error_debug[4] = load_le32(&response[8]);
+  g_fpga_axil_error_debug[5] = g_fpga_axil_debug[2];
+  g_fpga_axil_error_debug[6] = g_fpga_axil_debug[0];
+  g_fpga_axil_error_debug[7] = g_fpga_axil_debug[1];
+}
 
 static HAL_StatusTypeDef configure_spi_kernel_clocks(void)
 {
@@ -146,7 +168,8 @@ static HAL_StatusTypeDef transfer_frame(fpga_axil_channel_t *ch,
                                         uint8_t command,
                                         uint8_t seq,
                                         const uint8_t *payload,
-                                        uint16_t length)
+                                        uint16_t length,
+                                        uint8_t require_tail_ack)
 {
   uint32_t crc = 0xFFFFFFFFUL;
   uint16_t frame_len;
@@ -203,7 +226,11 @@ static HAL_StatusTypeDef transfer_frame(fpga_axil_channel_t *ch,
   {
     return status;
   }
-  return (s_rx_frame[frame_len - 1U] == FPGA_AXIL_ACK_OK) ? HAL_OK : HAL_ERROR;
+  if ((require_tail_ack != 0U) && (s_rx_frame[frame_len - 1U] != FPGA_AXIL_ACK_OK))
+  {
+    return HAL_ERROR;
+  }
+  return HAL_OK;
 }
 
 static HAL_StatusTypeDef issue_write(fpga_axil_channel_t *ch,
@@ -219,7 +246,7 @@ static HAL_StatusTypeDef issue_write(fpga_axil_channel_t *ch,
   ch->pending_seq = next_seq(ch);
   ch->pending_address = address;
   ch->response_retries = 0U;
-  return transfer_frame(ch, ch->pending_cmd, ch->pending_seq, payload, sizeof(payload));
+  return transfer_frame(ch, ch->pending_cmd, ch->pending_seq, payload, sizeof(payload), 0U);
 }
 
 static HAL_StatusTypeDef issue_read(fpga_axil_channel_t *ch, uint32_t address)
@@ -230,7 +257,27 @@ static HAL_StatusTypeDef issue_read(fpga_axil_channel_t *ch, uint32_t address)
   ch->pending_seq = next_seq(ch);
   ch->pending_address = address;
   ch->response_retries = 0U;
-  return transfer_frame(ch, ch->pending_cmd, ch->pending_seq, payload, sizeof(payload));
+  return transfer_frame(ch, ch->pending_cmd, ch->pending_seq, payload, sizeof(payload), 0U);
+}
+
+static HAL_StatusTypeDef issue_scope_block_read(fpga_axil_channel_t *ch,
+                                                uint32_t read_addr_reg,
+                                                uint32_t data_a_reg,
+                                                uint32_t data_b_reg,
+                                                uint32_t start_index,
+                                                uint32_t count)
+{
+  uint8_t payload[20];
+  store_le32(&payload[0], read_addr_reg);
+  store_le32(&payload[4], data_a_reg);
+  store_le32(&payload[8], data_b_reg);
+  store_le32(&payload[12], start_index);
+  store_le32(&payload[16], count);
+  ch->pending_cmd = FPGA_AXIL_CMD_SCOPE_BLOCK_READ;
+  ch->pending_seq = next_seq(ch);
+  ch->pending_address = start_index;
+  ch->response_retries = 0U;
+  return transfer_frame(ch, ch->pending_cmd, ch->pending_seq, payload, sizeof(payload), 0U);
 }
 
 static int poll_response(fpga_axil_channel_t *ch, uint32_t *data)
@@ -238,7 +285,7 @@ static int poll_response(fpga_axil_channel_t *ch, uint32_t *data)
   const uint8_t *response;
 
   if (transfer_frame(ch, FPGA_AXIL_CMD_READ_MAILBOX, next_seq(ch), NULL,
-                     FPGA_AXIL_RSP_LEN) != HAL_OK)
+                     FPGA_AXIL_RSP_LEN, 0U) != HAL_OK)
   {
     return -1;
   }
@@ -249,14 +296,57 @@ static int poll_response(fpga_axil_channel_t *ch, uint32_t *data)
       (response[1] != ch->pending_cmd))
   {
     ch->response_retries++;
+    capture_error_debug(0x1001U, ch);
     return (ch->response_retries < FPGA_AXIL_RESPONSE_RETRIES) ? 0 : -1;
   }
   if ((response[0] != 0U) || (load_le32(&response[4]) != ch->pending_address))
   {
+    capture_error_debug(0x1002U, ch);
     return -1;
   }
 
   *data = load_le32(&response[8]);
+  return 1;
+}
+
+static int poll_scope_block_response(fpga_axil_channel_t *ch,
+                                     uint32_t start_index,
+                                     uint32_t count,
+                                     uint8_t *samples_a,
+                                     uint8_t *samples_b)
+{
+  const uint8_t *response;
+  uint16_t response_len;
+
+  response_len = (uint16_t)(FPGA_AXIL_SCOPE_BLOCK_RSP_OVERHEAD + (count * 2U));
+  if (transfer_frame(ch, FPGA_AXIL_CMD_READ_MAILBOX, next_seq(ch), NULL,
+                     response_len, 0U) != HAL_OK)
+  {
+    return -1;
+  }
+
+  response = &s_rx_frame[FPGA_AXIL_FRAME_HDR_LEN];
+  if ((response[3] != FPGA_AXIL_RSP_MARKER) ||
+      (response[2] != ch->pending_seq) ||
+      (response[1] != ch->pending_cmd))
+  {
+    ch->response_retries++;
+    capture_error_debug(0x2001U, ch);
+    return (ch->response_retries < FPGA_AXIL_RESPONSE_RETRIES) ? 0 : -1;
+  }
+  if ((response[0] != 0U) ||
+      (load_le32(&response[4]) != start_index) ||
+      (load_le32(&response[8]) != count))
+  {
+    capture_error_debug(0x2002U, ch);
+    return -1;
+  }
+
+  for (uint32_t i = 0U; i < count; ++i)
+  {
+    samples_a[i] = response[FPGA_AXIL_SCOPE_BLOCK_RSP_OVERHEAD + (i * 2U)];
+    samples_b[i] = response[FPGA_AXIL_SCOPE_BLOCK_RSP_OVERHEAD + (i * 2U) + 1U];
+  }
   return 1;
 }
 
@@ -329,7 +419,7 @@ HAL_StatusTypeDef fpga_axil_configure_spi(SPI_HandleTypeDef *hspi,
 
   hspi->Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi->Init.CLKPhase = SPI_PHASE_1EDGE;
-  hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
+  hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_BYPASS;
   if (HAL_SPI_Init(hspi) == HAL_OK)
   {
     if (last_hal_status != NULL)
@@ -395,5 +485,36 @@ HAL_StatusTypeDef fpga_axil_write32(fpga_axil_channel_t *ch,
   {
     state = poll_response(ch, &ignored);
   } while (state == 0);
+  return (state > 0) ? HAL_OK : HAL_ERROR;
+}
+
+HAL_StatusTypeDef fpga_axil_scope_read_block(fpga_axil_channel_t *ch,
+                                             uint32_t read_addr_reg,
+                                             uint32_t data_a_reg,
+                                             uint32_t data_b_reg,
+                                             uint32_t start_index,
+                                             uint32_t count,
+                                             uint8_t *samples_a,
+                                             uint8_t *samples_b)
+{
+  int state;
+
+  if ((ch == NULL) || (samples_a == NULL) || (samples_b == NULL) ||
+      (count == 0U) || (count > FPGA_AXIL_SCOPE_BLOCK_MAX_SAMPLES))
+  {
+    return HAL_ERROR;
+  }
+
+  if (issue_scope_block_read(ch, read_addr_reg, data_a_reg, data_b_reg,
+                             start_index, count) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+
+  do
+  {
+    state = poll_scope_block_response(ch, start_index, count, samples_a, samples_b);
+  } while (state == 0);
+
   return (state > 0) ? HAL_OK : HAL_ERROR;
 }

@@ -64,6 +64,14 @@ HAL_StatusTypeDef fpga_axil_write32(fpga_axil_channel_t *ch,
                                     uint32_t address,
                                     uint32_t data,
                                     uint8_t strobe);
+HAL_StatusTypeDef fpga_axil_scope_read_block(fpga_axil_channel_t *ch,
+                                             uint32_t read_addr_reg,
+                                             uint32_t data_a_reg,
+                                             uint32_t data_b_reg,
+                                             uint32_t start_index,
+                                             uint32_t count,
+                                             uint8_t *samples_a,
+                                             uint8_t *samples_b);
 
 #ifdef __cplusplus
 }

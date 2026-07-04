@@ -374,16 +374,9 @@ Error: failed to read the requested memory content
 2. 重新运行 VS Code 的 **Run from RAM (Debug)**。
 3. 确认 task 里带了 `-halt`;没有 `-halt` 时 `-g` 启动对上次 SoC 状态很敏感。
 
-**临时备选**:如果 Programmer CLI 仍然不能下载或启动,可以用 OpenOCD + GDB 手动加载:
-
-```gdb
-target extended-remote localhost:3333
-monitor reset halt
-load
-set $sp = *((unsigned long*)0x34000400)
-set $pc = *((unsigned long*)0x34000404)
-continue
-```
+烧录和 RAM 启动统一使用 CubeProgrammer。OpenOCD 仅用于交互式源码调试，不作为
+`Run from RAM` 或硬件验证任务的烧录备选。如果断电重试后 CubeProgrammer 仍失败，
+保留现场并检查 BOOT、供电和 ST-LINK 状态，不切换烧录工具掩盖问题。
 
 **继续排查**:
 
