@@ -22,7 +22,9 @@
 #define FPGA_AXIL_TIMEOUT_MS          1000U
 #define FPGA_AXIL_RSP_LEN             12U
 #define FPGA_AXIL_RSP_MARKER          0x53U
-#define FPGA_AXIL_USE_GPDMA           0U
+#ifndef FPGA_AXIL_USE_GPDMA
+#define FPGA_AXIL_USE_GPDMA           1U
+#endif
 #define FPGA_AXIL_RESPONSE_RETRIES    100U
 #define FPGA_AXIL_MAX_PAYLOAD         64U
 #define FPGA_AXIL_FRAME_HDR_LEN       6U
