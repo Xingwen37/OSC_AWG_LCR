@@ -33,6 +33,7 @@ void osc_data_init_once(void)
     }
     s_state.selected_channel = UI_CH_1;
     s_state.is_running = false;
+    s_state.acq_status = OSC_ACQ_STATUS_READY;
     s_state.acquire_mode = OSC_ACQUIRE_NORMAL;
     s_state.trigger_mode = OSC_TRIGGER_MODE_AUTO;
     s_state.trigger_source = OSC_TRIGGER_SOURCE_CH1;
@@ -141,6 +142,11 @@ bool osc_data_get_waveform_enabled(ui_channel_t ch)
 bool osc_data_get_running(void)
 {
     bool v; UI_LOCK(); v = s_state.is_running; UI_UNLOCK(); return v;
+}
+
+osc_acq_status_t osc_data_get_acq_status(void)
+{
+    osc_acq_status_t v; UI_LOCK(); v = s_state.acq_status; UI_UNLOCK(); return v;
 }
 
 osc_coupling_t osc_data_get_coupling(ui_channel_t ch)
@@ -302,6 +308,16 @@ void osc_data_set_running(bool running)
     if (s_state.is_running == running) { UI_UNLOCK(); return; }
     s_state.is_running = running;
     s_group_version[OSC_GROUP_WAVE_PARAM]++;
+    UI_UNLOCK();
+}
+
+void osc_data_set_acq_status(osc_acq_status_t status)
+{
+    if (status > OSC_ACQ_STATUS_FAILED) return;
+    UI_LOCK();
+    if (s_state.acq_status == status) { UI_UNLOCK(); return; }
+    s_state.acq_status = status;
+    s_group_version[OSC_GROUP_TOOLBAR]++;
     UI_UNLOCK();
 }
 

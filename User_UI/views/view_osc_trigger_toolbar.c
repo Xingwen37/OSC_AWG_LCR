@@ -128,8 +128,9 @@ lv_obj_t *view_create_osc_toolbar_trigger(lv_obj_t *parent)
     s_status_value = create_value_label(container, 6, 2, 36);
     lv_obj_clear_flag(s_status_value, LV_OBJ_FLAG_CLICKABLE);
 
-    osc_trigger_btn_mode[OSC_TRIGGER_MODE_AUTO] = create_button(container, "Trigger", 8, 44, 52, BTN_H);
-    osc_trigger_btn_mode[OSC_TRIGGER_MODE_NORMAL] = create_button(container, "Force", 128, 44, 52, BTN_H);
+    osc_trigger_btn_mode[OSC_TRIGGER_MODE_AUTO] = create_button(container, "Auto", 8, 44, 52, BTN_H);
+    osc_trigger_btn_mode[OSC_TRIGGER_MODE_NORMAL] = create_button(container, "Norm", 0, 0, 1, 1);
+    lv_obj_add_flag(osc_trigger_btn_mode[OSC_TRIGGER_MODE_NORMAL], LV_OBJ_FLAG_HIDDEN);
     osc_trigger_btn_mode[OSC_TRIGGER_MODE_SINGLE] = create_button(container, "Sing", 0, 0, 1, 1);
     lv_obj_add_flag(osc_trigger_btn_mode[OSC_TRIGGER_MODE_SINGLE], LV_OBJ_FLAG_HIDDEN);
 
@@ -137,6 +138,9 @@ lv_obj_t *view_create_osc_toolbar_trigger(lv_obj_t *parent)
         osc_trigger_btn_source[i] = create_button(container, s_source_text[i], 0, 0, 1, 1);
         lv_obj_add_flag(osc_trigger_btn_source[i], LV_OBJ_FLAG_HIDDEN);
     }
+    lv_obj_set_pos(osc_trigger_btn_source[OSC_TRIGGER_SOURCE_CH1], 128, 44);
+    lv_obj_set_size(osc_trigger_btn_source[OSC_TRIGGER_SOURCE_CH1], 52, BTN_H);
+    lv_obj_clear_flag(osc_trigger_btn_source[OSC_TRIGGER_SOURCE_CH1], LV_OBJ_FLAG_HIDDEN);
 
     osc_trigger_btn_slope[OSC_TRIGGER_SLOPE_RISING] = create_button(container, s_slope_text[OSC_TRIGGER_SLOPE_RISING], 68, 44, 52, BTN_H);
     osc_trigger_btn_slope[OSC_TRIGGER_SLOPE_FALLING] = create_button(container, "Fall", 0, 0, 1, 1);
@@ -170,6 +174,9 @@ void view_osc_trigger_toolbar_update(lv_obj_t *container)
         if (!osc_trigger_btn_mode[i]) continue;
         bool selected = i == mode;
         lv_obj_t *label = lv_obj_get_child(osc_trigger_btn_mode[i], 0);
+        if (i == OSC_TRIGGER_MODE_AUTO) {
+            lv_label_set_text(label, mode == OSC_TRIGGER_MODE_NORMAL ? "Norm" : "Auto");
+        }
         lv_obj_set_style_bg_color(osc_trigger_btn_mode[i], lv_color_hex(selected ? 0x424252 : 0x2B2B36), 0);
         lv_obj_set_style_border_color(osc_trigger_btn_mode[i], lv_color_hex(selected ? UI_BTN_COLOR_WHITE : 0x555563), 0);
         lv_obj_set_style_text_color(label, lv_color_hex(selected ? UI_BTN_COLOR_WHITE : 0xE8E8F0), 0);
@@ -187,6 +194,10 @@ void view_osc_trigger_toolbar_update(lv_obj_t *container)
     }
     for (int i = 0; i < OSC_TRIGGER_SOURCE_COUNT; i++) {
         if (!osc_trigger_btn_source[i]) continue;
+        if (i == OSC_TRIGGER_SOURCE_CH1) {
+            lv_obj_t *label = lv_obj_get_child(osc_trigger_btn_source[i], 0);
+            lv_label_set_text(label, s_source_text[s.trigger_source]);
+        }
     }
 
     lv_label_set_text(s_status_value, s.is_running ? "RUN" : "STOP");

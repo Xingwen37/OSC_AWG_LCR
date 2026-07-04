@@ -145,7 +145,13 @@ static void coupling_event_cb(lv_event_t *event)
 static void probe_gain_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
-    model_osc_channel_dialog_toggle_probe_x10(selected_channel_or_default());
+    ui_channel_t channel = selected_channel_or_default();
+    model_osc_channel_dialog_toggle_probe_x10(channel);
+    bool x10 = model_osc_channel_dialog_get_probe_x10(channel);
+    ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC,
+                                UI_BACKEND_CMD_OSC_SET_INPUT_RANGE,
+                                channel, 0, x10 ? 10.0f : 1.0f,
+                                x10 ? 10 : 1, x10 ? 10U : 1U);
     view_osc_channel_dialog_update();
 }
 

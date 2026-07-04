@@ -192,6 +192,13 @@ static void quick_single_event_cb(lv_event_t *e)
         return;
     }
 
+    if (osc_data_get_running()) {
+        ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_RUNNING,
+                                    UI_CH_NONE, 0, 0.0f, 0, 0U);
+        osc_data_set_running(false);
+        osc_data_set_acq_status(OSC_ACQ_STATUS_READY);
+    }
+
     ui_backend_cmd_submit_value_tracked(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SINGLE,
                                         UI_CH_NONE, 0, 0.0f,
                                         (int32_t)OSC_TRIGGER_MODE_SINGLE,
@@ -216,10 +223,22 @@ static void quick_run_event_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
     bool running = !osc_data_get_running();
+    if (running) {
+        ui_channel_t selected = osc_data_get_selected_channel();
+        osc_trigger_source_t source = selected == UI_CH_2 ?
+                                      OSC_TRIGGER_SOURCE_CH2 : OSC_TRIGGER_SOURCE_CH1;
+        ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC,
+                                    UI_BACKEND_CMD_OSC_SET_TRIGGER_SOURCE,
+                                    selected, 0, 0.0f, (int32_t)source,
+                                    (uint32_t)source);
+        osc_data_set_trigger_source(source);
+    }
     ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_RUNNING,
                                 UI_CH_NONE, 0, running ? 1.0f : 0.0f,
                                 running ? 1 : 0, running ? 1U : 0U);
+    s_single_cmd_seq = 0U;
     osc_data_set_running(running);
+    osc_data_set_acq_status(running ? OSC_ACQ_STATUS_RUNNING : OSC_ACQ_STATUS_READY);
     view_osc_toolbar_update();
 }
 
@@ -228,7 +247,9 @@ static void quick_clear_event_cb(lv_event_t *e)
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
     ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_CLEAR,
                                 UI_CH_NONE, 0, 0.0f, 0, 0);
+    s_single_cmd_seq = 0U;
     osc_data_set_running(false);
+    osc_data_set_acq_status(OSC_ACQ_STATUS_READY);
     view_osc_toolbar_update();
 }
 
@@ -237,9 +258,11 @@ static void quick_default_event_cb(lv_event_t *e)
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
     ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_DEFAULT,
                                 UI_CH_NONE, 0, 0.0f, 0, 0);
+    s_single_cmd_seq = 0U;
     osc_data_set_trigger_mode(OSC_TRIGGER_MODE_AUTO);
     osc_data_set_trigger_slope(OSC_TRIGGER_SLOPE_RISING);
     osc_data_set_running(false);
+    osc_data_set_acq_status(OSC_ACQ_STATUS_READY);
     view_osc_toolbar_update();
 }
 
@@ -288,8 +311,25 @@ static void update_quick_buttons(void)
             lv_obj_set_style_text_color(quick_status_label, lv_color_hex(0xE89A9A), 0);
         }
     } else {
-        lv_label_set_text(quick_status_label, "Scope ready");
-        lv_obj_set_style_text_color(quick_status_label, lv_color_hex(0x8C969D), 0);
+        switch (s.acq_status) {
+        case OSC_ACQ_STATUS_RUNNING:
+            lv_label_set_text(quick_status_label, "Scope running");
+            lv_obj_set_style_text_color(quick_status_label, lv_color_hex(0x8FCB8F), 0);
+            break;
+        case OSC_ACQ_STATUS_WAITING:
+            lv_label_set_text(quick_status_label, "Waiting trig");
+            lv_obj_set_style_text_color(quick_status_label, lv_color_hex(0xD8C26A), 0);
+            break;
+        case OSC_ACQ_STATUS_FAILED:
+            lv_label_set_text(quick_status_label, "Scope failed");
+            lv_obj_set_style_text_color(quick_status_label, lv_color_hex(0xE89A9A), 0);
+            break;
+        case OSC_ACQ_STATUS_READY:
+        default:
+            lv_label_set_text(quick_status_label, "Scope ready");
+            lv_obj_set_style_text_color(quick_status_label, lv_color_hex(0x8C969D), 0);
+            break;
+        }
     }
 
     lv_label_set_text(quick_run_label, s.is_running ? "STOP" : "RUN");

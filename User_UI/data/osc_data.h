@@ -38,6 +38,13 @@ typedef enum {
     OSC_TRIGGER_SLOPE_COUNT
 } osc_trigger_slope_t;
 
+typedef enum {
+    OSC_ACQ_STATUS_READY = 0,
+    OSC_ACQ_STATUS_RUNNING,
+    OSC_ACQ_STATUS_WAITING,
+    OSC_ACQ_STATUS_FAILED
+} osc_acq_status_t;
+
 typedef struct {
     float    meas_value[UI_CH_COUNT][OSC_MEAS_BTN_COUNT];
     uint16_t meas_types[UI_CH_COUNT];
@@ -54,6 +61,7 @@ typedef struct {
     float voltage_offset[UI_CH_COUNT];
     bool  waveform_enabled[UI_CH_COUNT];
     bool  is_running;
+    osc_acq_status_t acq_status;
 
     ui_channel_t selected_channel;
 
@@ -95,6 +103,7 @@ float           osc_data_get_voltage_scale(ui_channel_t ch);
 float           osc_data_get_voltage_offset(ui_channel_t ch);
 bool            osc_data_get_waveform_enabled(ui_channel_t ch);
 bool            osc_data_get_running(void);
+osc_acq_status_t    osc_data_get_acq_status(void);
 osc_coupling_t       osc_data_get_coupling(ui_channel_t ch);
 osc_acquire_mode_t   osc_data_get_acquire_mode(void);
 osc_trigger_mode_t   osc_data_get_trigger_mode(void);
@@ -117,6 +126,7 @@ void osc_data_set_voltage_scale(ui_channel_t ch, float scale);
 void osc_data_set_voltage_offset(ui_channel_t ch, float offset);
 void osc_data_set_waveform_enabled(ui_channel_t ch, bool enabled);
 void osc_data_set_running(bool running);
+void osc_data_set_acq_status(osc_acq_status_t status);
 void osc_data_set_coupling(ui_channel_t ch, osc_coupling_t coupling);
 void osc_data_set_acquire_mode(osc_acquire_mode_t mode);
 void osc_data_set_trigger_mode(osc_trigger_mode_t mode);

@@ -13,9 +13,13 @@
 #define UI_FPGA_SCOPE_DEPTH          512UL
 #define UI_FPGA_SCOPE_BLOCK_POINTS   128UL
 #define UI_FPGA_SCOPE_BLOCK_RETRIES  3UL
-#define UI_FPGA_SCOPE_DECIMATION     16UL
+#define UI_FPGA_SCOPE_DECIMATION_MIN 1UL
+#define UI_FPGA_SCOPE_DECIMATION_MAX 65535UL
+#define UI_FPGA_SCOPE_DEFAULT_TIME_SCALE 0.00001f
 #define UI_FPGA_SCOPE_PRETRIGGER     0UL
 #define UI_FPGA_SCOPE_TIMEOUT_MS     1000UL
+#define UI_FPGA_RUN_TIMEOUT_MS       200UL
+#define UI_FPGA_RUN_FRAME_PERIOD_MS  125UL
 #define UI_FPGA_CMD_TIMEOUT_MS       60000UL
 #define UI_FPGA_IDLE_SLEEP_TICKS     2UL
 #define UI_FPGA_BUSY_SLEEP_TICKS     1UL
@@ -44,12 +48,17 @@ typedef struct {
     fpga_axil_channel_t osc_ch;
     bool awg_ready;
     bool osc_ready;
+    bool osc_run_enabled;
     uint32_t awg_freq_hz[UI_CH_COUNT];
     awg_wave_type_t awg_wave[UI_CH_COUNT];
     bool awg_enabled[UI_CH_COUNT];
     uint32_t osc_trigger_cfg;
     osc_trigger_source_t osc_trigger_source;
     osc_trigger_slope_t osc_trigger_slope;
+    osc_coupling_t osc_coupling[UI_CH_COUNT];
+    bool osc_x1_range[UI_CH_COUNT];
+    float osc_time_scale;
+    uint32_t osc_decimation;
 } ui_fpga_backend_context_t;
 
 volatile uint32_t g_ui_fpga_backend_ticks;
@@ -69,6 +78,14 @@ volatile int32_t g_ui_fpga_backend_last_a_max;
 volatile int32_t g_ui_fpga_backend_last_b_min;
 volatile int32_t g_ui_fpga_backend_last_b_max;
 volatile uint32_t g_ui_fpga_backend_last_single_ms;
+volatile uint32_t g_ui_fpga_backend_last_stats_a_raw;
+volatile uint32_t g_ui_fpga_backend_last_stats_b_raw;
+volatile int32_t g_ui_fpga_backend_last_stats_a_min;
+volatile int32_t g_ui_fpga_backend_last_stats_a_max;
+volatile int32_t g_ui_fpga_backend_last_stats_a_last;
+volatile int32_t g_ui_fpga_backend_last_stats_b_min;
+volatile int32_t g_ui_fpga_backend_last_stats_b_max;
+volatile int32_t g_ui_fpga_backend_last_stats_b_last;
 
 static ui_fpga_backend_context_t s_backend;
 
@@ -101,6 +118,13 @@ static HAL_StatusTypeDef read32(fpga_axil_channel_t *ch, uint32_t offset, uint32
 static HAL_StatusTypeDef write32(fpga_axil_channel_t *ch, uint32_t offset, uint32_t value)
 {
     return fpga_axil_write32(ch, AC7100B_AD_DA_ADDR(offset), value, 0x0FU);
+}
+
+static uint32_t clamp_u32(uint32_t value, uint32_t min_value, uint32_t max_value)
+{
+    if (value < min_value) return min_value;
+    if (value > max_value) return max_value;
+    return value;
 }
 
 static HAL_StatusTypeDef verify_identity(fpga_axil_channel_t *ch)
@@ -332,6 +356,65 @@ static uint32_t build_single_trigger_cfg(void)
            AC7100B_SCOPE_TRIGGER_B_MODE_RAW;
 }
 
+static uint32_t build_adc_frontend(void)
+{
+    uint32_t value = 0UL;
+
+    for (uint32_t ch = 0; ch < UI_CH_COUNT; ++ch)
+    {
+        uint32_t shift = ch * 2UL;
+        if (s_backend.osc_coupling[ch] == OSC_COUPLING_DC)
+        {
+            value |= 1UL << shift;
+        }
+        if (s_backend.osc_x1_range[ch])
+        {
+            value |= 1UL << (shift + 1UL);
+        }
+    }
+    return value;
+}
+
+static HAL_StatusTypeDef write_adc_frontend(void)
+{
+    if (ensure_osc_ready() != HAL_OK) return HAL_ERROR;
+    if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_ADC_FRONTEND,
+                build_adc_frontend()) != HAL_OK)
+    {
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_SPI;
+        return HAL_ERROR;
+    }
+    return HAL_OK;
+}
+
+static uint32_t osc_decimation_from_time_scale(float time_scale)
+{
+    float decimation_f;
+    uint32_t decimation;
+
+    if (time_scale <= 0.0f)
+    {
+        time_scale = UI_FPGA_SCOPE_DEFAULT_TIME_SCALE;
+    }
+
+    decimation_f = time_scale *
+                   (((float)AC7100B_AD_DA_SAMPLE_CLOCK_100M * 10.0f) /
+                    (float)UI_FPGA_SCOPE_DEPTH);
+    if (decimation_f < (float)UI_FPGA_SCOPE_DECIMATION_MIN)
+    {
+        decimation_f = (float)UI_FPGA_SCOPE_DECIMATION_MIN;
+    }
+    if (decimation_f > (float)UI_FPGA_SCOPE_DECIMATION_MAX)
+    {
+        decimation_f = (float)UI_FPGA_SCOPE_DECIMATION_MAX;
+    }
+
+    decimation = (uint32_t)(decimation_f + 0.5f);
+    return clamp_u32(decimation,
+                     UI_FPGA_SCOPE_DECIMATION_MIN,
+                     UI_FPGA_SCOPE_DECIMATION_MAX);
+}
+
 static HAL_StatusTypeDef write_trigger_cfg(void)
 {
     if (ensure_osc_ready() != HAL_OK) return HAL_ERROR;
@@ -354,6 +437,15 @@ static uint8_t scope_sample_to_pixel(uint8_t raw)
 static int32_t scope_sample_to_signed(uint8_t raw)
 {
     return (int32_t)(int8_t)raw;
+}
+
+static void decode_scope_stats(uint32_t raw, volatile int32_t *min_value,
+                               volatile int32_t *max_value,
+                               volatile int32_t *last_value)
+{
+    *min_value = (int32_t)(int8_t)(raw & 0xFFUL);
+    *max_value = (int32_t)(int8_t)((raw >> 8) & 0xFFUL);
+    *last_value = (int32_t)(int8_t)((raw >> 16) & 0xFFUL);
 }
 
 static HAL_StatusTypeDef read_scope_waveforms(uint32_t depth)
@@ -426,7 +518,7 @@ static HAL_StatusTypeDef read_scope_waveforms(uint32_t depth)
     return HAL_OK;
 }
 
-static HAL_StatusTypeDef run_scope_single(void)
+static HAL_StatusTypeDef run_scope_capture(bool force_trigger, uint32_t timeout_ms)
 {
     uint32_t start;
     uint32_t single_start;
@@ -439,19 +531,21 @@ static HAL_StatusTypeDef run_scope_single(void)
     single_start = HAL_GetTick();
 
     if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_ADC_FRONTEND,
-                AC7100B_ADC_FRONTEND_AC_X10) != HAL_OK ||
+                build_adc_frontend()) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_MODE, AC7100B_MODE_AWG) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_CONTROL, AC7100B_CONTROL_ENABLE) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_CONTROL, AC7100B_SCOPE_CONTROL_CLEAR) != HAL_OK ||
-        write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_A_DECIMATION, UI_FPGA_SCOPE_DECIMATION) != HAL_OK ||
-        write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_B_DECIMATION, UI_FPGA_SCOPE_DECIMATION) != HAL_OK ||
-        write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_TRIGGER_CFG, build_single_trigger_cfg()) != HAL_OK ||
+        write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_A_DECIMATION, s_backend.osc_decimation) != HAL_OK ||
+        write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_B_DECIMATION, s_backend.osc_decimation) != HAL_OK ||
+        write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_TRIGGER_CFG,
+                force_trigger ? build_single_trigger_cfg() : build_trigger_cfg()) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_A_TRIGGER_LEVEL, (uint32_t)trig_a) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_B_TRIGGER_LEVEL, (uint32_t)trig_b) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_PRETRIGGER, UI_FPGA_SCOPE_PRETRIGGER) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_CAPTURE_DEPTH, UI_FPGA_SCOPE_DEPTH) != HAL_OK ||
         write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_CONTROL,
-                AC7100B_SCOPE_CONTROL_SINGLE | AC7100B_SCOPE_CONTROL_FORCE_TRIGGER) != HAL_OK)
+                AC7100B_SCOPE_CONTROL_SINGLE |
+                (force_trigger ? AC7100B_SCOPE_CONTROL_FORCE_TRIGGER : 0UL)) != HAL_OK)
     {
         g_ui_fpga_backend_last_error = UI_FPGA_ERR_SPI;
         return HAL_ERROR;
@@ -467,7 +561,7 @@ static HAL_StatusTypeDef run_scope_single(void)
         }
         if ((status & AC7100B_SCOPE_STATUS_DONE) != 0UL) break;
         sleep_ticks(UI_FPGA_BUSY_SLEEP_TICKS);
-    } while ((HAL_GetTick() - start) < UI_FPGA_SCOPE_TIMEOUT_MS);
+    } while ((HAL_GetTick() - start) < timeout_ms);
 
     g_ui_fpga_backend_last_scope_status = status;
 
@@ -490,6 +584,23 @@ static HAL_StatusTypeDef run_scope_single(void)
         return HAL_ERROR;
     }
 
+    if (read32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_STATS_A,
+               (uint32_t *)&g_ui_fpga_backend_last_stats_a_raw) != HAL_OK ||
+        read32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_STATS_B,
+               (uint32_t *)&g_ui_fpga_backend_last_stats_b_raw) != HAL_OK)
+    {
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_SPI;
+        return HAL_ERROR;
+    }
+    decode_scope_stats(g_ui_fpga_backend_last_stats_a_raw,
+                       &g_ui_fpga_backend_last_stats_a_min,
+                       &g_ui_fpga_backend_last_stats_a_max,
+                       &g_ui_fpga_backend_last_stats_a_last);
+    decode_scope_stats(g_ui_fpga_backend_last_stats_b_raw,
+                       &g_ui_fpga_backend_last_stats_b_min,
+                       &g_ui_fpga_backend_last_stats_b_max,
+                       &g_ui_fpga_backend_last_stats_b_last);
+
     if (read_scope_waveforms(UI_FPGA_SCOPE_DEPTH) != HAL_OK)
     {
         return HAL_ERROR;
@@ -499,11 +610,23 @@ static HAL_StatusTypeDef run_scope_single(void)
     return HAL_OK;
 }
 
+static HAL_StatusTypeDef run_scope_single(void)
+{
+    return run_scope_capture(true, UI_FPGA_SCOPE_TIMEOUT_MS);
+}
+
+static HAL_StatusTypeDef run_scope_continuous_frame(void)
+{
+    return run_scope_capture(false, UI_FPGA_RUN_TIMEOUT_MS);
+}
+
 static HAL_StatusTypeDef clear_scope(void)
 {
     uint8_t *back_a;
     uint8_t *back_b;
 
+    s_backend.osc_run_enabled = false;
+    ui_backend_data_set_osc_running(false);
     if (ensure_osc_ready() != HAL_OK) return HAL_ERROR;
     if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_CONTROL,
                 AC7100B_SCOPE_CONTROL_CLEAR) != HAL_OK)
@@ -522,7 +645,24 @@ static HAL_StatusTypeDef clear_scope(void)
         ui_backend_data_osc_waveform_commit(UI_CH_2, UI_FPGA_SCOPE_DEPTH);
     }
     ui_backend_data_set_osc_running(false);
+    ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_READY);
     return HAL_OK;
+}
+
+static void stop_scope_run(void)
+{
+    s_backend.osc_run_enabled = false;
+    ui_backend_data_set_osc_running(false);
+    ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_READY);
+    if (s_backend.osc_ready)
+    {
+        if (write32(&s_backend.osc_ch, AC7100B_AD_DA_REG_SCOPE_CONTROL,
+                    AC7100B_SCOPE_CONTROL_STOP) != HAL_OK)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_SPI;
+            s_backend.osc_ready = false;
+        }
+    }
 }
 
 static HAL_StatusTypeDef handle_osc_command(const ui_backend_cmd_t *cmd, float *actual)
@@ -573,29 +713,83 @@ static HAL_StatusTypeDef handle_osc_command(const ui_backend_cmd_t *cmd, float *
         }
         return HAL_OK;
 
+    case UI_BACKEND_CMD_OSC_SET_COUPLING:
+        if (cmd->channel >= UI_CH_COUNT || cmd->value_u32 > OSC_COUPLING_AC)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_UNSUPPORTED;
+            return HAL_ERROR;
+        }
+        s_backend.osc_coupling[cmd->channel] = (osc_coupling_t)cmd->value_u32;
+        return write_adc_frontend();
+
+    case UI_BACKEND_CMD_OSC_SET_INPUT_RANGE:
+        if (cmd->channel >= UI_CH_COUNT ||
+            (cmd->value_u32 != 1UL && cmd->value_u32 != 10UL))
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+            return HAL_ERROR;
+        }
+        s_backend.osc_x1_range[cmd->channel] = cmd->value_u32 == 1UL;
+        return write_adc_frontend();
+
+    case UI_BACKEND_CMD_OSC_SET_TIME_SCALE:
+        if (cmd->value_f32 <= 0.0f)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+            return HAL_ERROR;
+        }
+        s_backend.osc_time_scale = cmd->value_f32;
+        s_backend.osc_decimation = osc_decimation_from_time_scale(cmd->value_f32);
+        ui_backend_data_set_osc_time_scale(s_backend.osc_time_scale);
+        if (actual != NULL) *actual = s_backend.osc_time_scale;
+        return HAL_OK;
+
     case UI_BACKEND_CMD_OSC_SINGLE:
+        if (s_backend.osc_run_enabled)
+        {
+            stop_scope_run();
+        }
         ui_backend_data_set_osc_running(true);
+        ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_RUNNING);
         if (run_scope_single() != HAL_OK)
         {
             ui_backend_data_set_osc_running(false);
+            ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_FAILED);
             return HAL_ERROR;
         }
         ui_backend_data_set_osc_running(false);
+        ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_READY);
         return HAL_OK;
 
     case UI_BACKEND_CMD_OSC_CLEAR:
         return clear_scope();
 
     case UI_BACKEND_CMD_OSC_SET_RUNNING:
+        if (cmd->value_u32 != 0UL)
+        {
+            if (ensure_osc_ready() != HAL_OK) return HAL_ERROR;
+            s_backend.osc_run_enabled = true;
+            ui_backend_data_set_osc_running(true);
+            ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_RUNNING);
+        }
+        else
+        {
+            stop_scope_run();
+        }
+        return HAL_OK;
+
     case UI_BACKEND_CMD_OSC_AUTO:
+        return HAL_OK;
+
     case UI_BACKEND_CMD_OSC_DEFAULT:
-    case UI_BACKEND_CMD_OSC_SET_TIME_SCALE:
+        stop_scope_run();
+        return HAL_OK;
+
     case UI_BACKEND_CMD_OSC_SET_TIME_OFFSET:
     case UI_BACKEND_CMD_OSC_SET_VOLTAGE_SCALE:
     case UI_BACKEND_CMD_OSC_SET_VOLTAGE_OFFSET:
     case UI_BACKEND_CMD_OSC_SET_CHANNEL_ENABLED:
     case UI_BACKEND_CMD_OSC_SET_WAVEFORM_ENABLED:
-    case UI_BACKEND_CMD_OSC_SET_COUPLING:
     case UI_BACKEND_CMD_OSC_SET_ACQUIRE_MODE:
     case UI_BACKEND_CMD_OSC_SET_MEAS_TYPES:
     case UI_BACKEND_CMD_OSC_SET_TRIGGER_MODE:
@@ -648,6 +842,58 @@ static void process_command(const ui_backend_cmd_t *cmd)
     }
 }
 
+static void sleep_run_remainder(uint32_t frame_start)
+{
+    while (s_backend.osc_run_enabled &&
+           ui_backend_cmd_pending_count() == 0U &&
+           (HAL_GetTick() - frame_start) < UI_FPGA_RUN_FRAME_PERIOD_MS)
+    {
+        sleep_ticks(UI_FPGA_BUSY_SLEEP_TICKS);
+    }
+}
+
+static void service_scope_run(void)
+{
+    uint32_t frame_start;
+    HAL_StatusTypeDef st;
+
+    if (!s_backend.osc_run_enabled)
+    {
+        return;
+    }
+
+    frame_start = HAL_GetTick();
+    g_ui_fpga_backend_last_error = UI_FPGA_ERR_NONE;
+    ui_backend_data_set_osc_running(true);
+    ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_RUNNING);
+
+    st = run_scope_continuous_frame();
+    if (!s_backend.osc_run_enabled)
+    {
+        return;
+    }
+
+    if (st == HAL_OK)
+    {
+        ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_RUNNING);
+        sleep_run_remainder(frame_start);
+    }
+    else if (st == HAL_TIMEOUT)
+    {
+        ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_WAITING);
+        sleep_run_remainder(frame_start);
+    }
+    else
+    {
+        ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_FAILED);
+        if (g_ui_fpga_backend_last_error == UI_FPGA_ERR_SPI)
+        {
+            s_backend.osc_ready = false;
+        }
+        sleep_ticks(UI_FPGA_BUSY_SLEEP_TICKS);
+    }
+}
+
 static void init_backend_state(void)
 {
     memset(&s_backend, 0, sizeof(s_backend));
@@ -661,6 +907,13 @@ static void init_backend_state(void)
     s_backend.osc_trigger_cfg = build_trigger_cfg();
     s_backend.osc_trigger_source = OSC_TRIGGER_SOURCE_CH1;
     s_backend.osc_trigger_slope = OSC_TRIGGER_SLOPE_RISING;
+    s_backend.osc_time_scale = UI_FPGA_SCOPE_DEFAULT_TIME_SCALE;
+    s_backend.osc_decimation = osc_decimation_from_time_scale(s_backend.osc_time_scale);
+    for (uint32_t ch = 0; ch < UI_CH_COUNT; ++ch)
+    {
+        s_backend.osc_coupling[ch] = OSC_COUPLING_DC;
+        s_backend.osc_x1_range[ch] = true;
+    }
 }
 
 void ui_fpga_backend_thread_entry(ULONG id)
@@ -688,6 +941,10 @@ void ui_fpga_backend_thread_entry(ULONG id)
         {
             process_command(&cmd);
             sleep_ticks(UI_FPGA_BUSY_SLEEP_TICKS);
+        }
+        else if (s_backend.osc_run_enabled)
+        {
+            service_scope_run();
         }
         else
         {

@@ -14,7 +14,7 @@ static void init_default_osc_capabilities(void)
         s_osc_capabilities.trigger_level[ch] = voltage_value;
     }
     s_osc_capabilities.time_scale =
-        (ui_backend_numeric_range_t){0.000001f, 0.1f, 0.000000001f};
+        (ui_backend_numeric_range_t){0.000001f, 0.033f, 0.000000001f};
     s_osc_capabilities.time_offset =
         (ui_backend_numeric_range_t){-0.5f, 0.5f, 0.000000001f};
     s_capabilities_initialized = true;
@@ -70,6 +70,11 @@ void ui_backend_data_set_osc_waveform_enabled(ui_channel_t ch, bool enabled)
 void ui_backend_data_set_osc_running(bool running)
 {
     osc_data_set_running(running);
+}
+
+void ui_backend_data_set_osc_acq_status(osc_acq_status_t status)
+{
+    osc_data_set_acq_status(status);
 }
 
 void ui_backend_data_set_osc_time_scale(float scale)

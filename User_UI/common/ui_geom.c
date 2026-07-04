@@ -5,8 +5,8 @@
  * 原式：(px * 10 / OSC_WAVE_AREA_W - 5) / time_scale + time_offset */
 float ui_geom_px_to_time(int slider_px, float time_scale, float time_offset)
 {
-    if (time_scale == 0.0f) time_scale = 1.0f;
-    return (slider_px * 10.0f / OSC_WAVE_AREA_W - 5.0f) / time_scale + time_offset;
+    if (time_scale <= 0.0f) time_scale = 0.00001f;
+    return ((slider_px * 10.0f / OSC_WAVE_AREA_W - 5.0f) * time_scale + time_offset) * 1000.0f;
 }
 
 /* 像素 → 电压(V)：波形区纵向 8 格语义沿用原式（10 格归一），中心为 0。

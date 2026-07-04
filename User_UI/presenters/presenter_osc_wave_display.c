@@ -84,18 +84,14 @@ static void compute_osc_wave_points(lv_point_precise_t *pts, const uint8_t *data
         return;
     }
 
-    float display_len = (len < OSC_DISPLAY_DATA_LEN) ? (float)len : (float)OSC_DISPLAY_DATA_LEN;
-    uint32_t data_center = len / 2U;
     float height_half = height / 2.0f;
     float height_div_10 = height / 10.0f;
-    float width_float = (float)width;
-    float scale_factor = display_len * time_scale;
+    (void)time_scale;
 
     for (int i = 0; i < point_count; i++) {
         int x = (i * (width - 1)) / (point_count - 1);
-        float center_offset = (float)(x - width / 2) / width_float;
-        uint32_t idx = (uint32_t)((center_offset * scale_factor) + data_center);
-        if (idx >= len) idx = len - 1;
+        uint32_t idx = (uint32_t)(((uint64_t)i * (uint64_t)(len - 1U)) /
+                                  (uint64_t)(point_count - 1));
 
         /* 0..255 线性映射到 -5V..+5V（10/255 ≈ 0.039215686） */
         float voltage = (float)(data[idx] * 0.039215686f - 5.0f);
@@ -124,12 +120,12 @@ void presenter_osc_grid_redraw(void)
     float height_float = (float)height;
 
     /* 时间标签：跟原 grid_canvas 上的 snprintf("%.1fms", time) 一致 */
-    float time_range = 10.0f / st.time_scale;
     for (int i = 1; i <= OSC_GRID_X_STEPS - 1; i++) {
         int x = i * x_step;
-        float t = (float)(x - width_half) / width_float * time_range + st.time_offset;
+        float t_ms = (((float)(x - width_half) / width_float) * (10.0f * st.time_scale) +
+                      st.time_offset) * 1000.0f;
         char text[24];
-        snprintf(text, sizeof(text), "%.1fms", t);
+        snprintf(text, sizeof(text), "%.3gms", t_ms);
         lv_label_set_text(osc_grid_t_labels[i - 1], text);
     }
 

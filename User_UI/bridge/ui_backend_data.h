@@ -39,6 +39,7 @@ void ui_backend_data_set_osc_measure_types(ui_channel_t ch, uint16_t meas_types)
 void ui_backend_data_set_osc_channel_enabled(ui_channel_t ch, bool enabled);
 void ui_backend_data_set_osc_waveform_enabled(ui_channel_t ch, bool enabled);
 void ui_backend_data_set_osc_running(bool running);
+void ui_backend_data_set_osc_acq_status(osc_acq_status_t status);
 void ui_backend_data_set_osc_time_scale(float scale);
 void ui_backend_data_set_osc_time_offset(float offset);
 void ui_backend_data_set_osc_voltage_scale(ui_channel_t ch, float scale);

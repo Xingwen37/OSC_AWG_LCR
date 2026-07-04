@@ -11,7 +11,7 @@ static const float s_time_scales[] = {
     0.000001f, 0.000002f, 0.000005f, 0.00001f,
     0.00002f, 0.00005f, 0.0001f, 0.0002f,
     0.0005f, 0.001f, 0.002f, 0.005f,
-    0.01f, 0.02f, 0.05f, 0.1f
+    0.01f, 0.02f
 };
 
 static float clamp_value(float value, float limit)

@@ -22,7 +22,8 @@ static float clamp_value(float value, float limit)
 static void mode_event_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
-    osc_trigger_mode_t mode = (osc_trigger_mode_t)(uintptr_t)lv_event_get_user_data(e);
+    osc_trigger_mode_t mode = osc_data_get_trigger_mode() == OSC_TRIGGER_MODE_AUTO ?
+                              OSC_TRIGGER_MODE_NORMAL : OSC_TRIGGER_MODE_AUTO;
     ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_TRIGGER_MODE,
                                 UI_CH_NONE, 0, 0.0f, (int32_t)mode, (uint32_t)mode);
     osc_data_set_trigger_mode(mode);
@@ -32,7 +33,8 @@ static void mode_event_cb(lv_event_t *e)
 static void source_event_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
-    osc_trigger_source_t source = (osc_trigger_source_t)(uintptr_t)lv_event_get_user_data(e);
+    osc_trigger_source_t source = osc_data_get_trigger_source() == OSC_TRIGGER_SOURCE_CH1 ?
+                                  OSC_TRIGGER_SOURCE_CH2 : OSC_TRIGGER_SOURCE_CH1;
     ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SET_TRIGGER_SOURCE,
                                 source == OSC_TRIGGER_SOURCE_CH2 ? UI_CH_2 : UI_CH_1,
                                 0, 0.0f, (int32_t)source, (uint32_t)source);
