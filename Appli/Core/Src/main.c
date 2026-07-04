@@ -48,6 +48,7 @@
 #include "dac8562_test.h"
 #include "fs_sdnand_test.h"
 #include "fpga_spi_connectivity_test.h"
+#include "ad_da_spi_entry_test.h"
 #include "fpga_spi_loopback.h"
 #include "tx_api.h"
 #include "esp8266.h"
@@ -86,6 +87,10 @@
 
 #ifndef FPGA_SPI_CONNECTIVITY_STARTUP_TEST
 #define FPGA_SPI_CONNECTIVITY_STARTUP_TEST 0
+#endif
+
+#ifndef AD_DA_SPI_ENTRY_STARTUP_TEST
+#define AD_DA_SPI_ENTRY_STARTUP_TEST 0
 #endif
 
 #ifndef DAC8562_CLOSED_LOOP_STARTUP_TEST
@@ -242,6 +247,9 @@ int main(void)
 #endif
 #if FPGA_SPI_CONNECTIVITY_STARTUP_TEST
   fpga_spi_connectivity_init();
+#endif
+#if AD_DA_SPI_ENTRY_STARTUP_TEST
+  ad_da_spi_entry_startup_test();
 #endif
 #if DAC8562_CLOSED_LOOP_STARTUP_TEST
   dac8562_closed_loop_startup_test();
