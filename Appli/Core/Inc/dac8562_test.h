@@ -14,6 +14,7 @@
 extern "C" {
 #endif
 
+#include "fpga_axil.h"
 #include "main.h"
 #include <stdint.h>
 
@@ -63,9 +64,15 @@ extern volatile uint32_t g_dac8562_test_zero_b;
 extern volatile uint32_t g_dac8562_test_last_hal_status;
 
 uint16_t dac8562_voltage_mv_to_code(uint32_t millivolts);
+HAL_StatusTypeDef dac8562_set_codes_bus(fpga_axil_bus_id_t bus_id,
+                                        uint16_t code_a,
+                                        uint16_t code_b);
 HAL_StatusTypeDef dac8562_set_codes(uint16_t code_a, uint16_t code_b);
+HAL_StatusTypeDef dac8562_zero_outputs_bus(fpga_axil_bus_id_t bus_id);
 HAL_StatusTypeDef dac8562_zero_outputs(void);
+dac8562_test_result_t dac8562_closed_loop_test_bus(fpga_axil_bus_id_t bus_id);
 dac8562_test_result_t dac8562_closed_loop_test(void);
+void dac8562_closed_loop_startup_test_bus(fpga_axil_bus_id_t bus_id);
 void dac8562_closed_loop_startup_test(void);
 
 #ifdef __cplusplus

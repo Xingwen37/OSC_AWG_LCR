@@ -10,7 +10,6 @@
 #include "ad9708.h"
 
 #include "ac7100b_ad_da_regs.h"
-#include "spi.h"
 
 #define AD9708_DEFAULT_SAMPLE_HZ        AC7100B_AD_DA_SAMPLE_CLOCK_100M
 #define AD9708_MAX_OUTPUT_HZ            (AD9708_DEFAULT_SAMPLE_HZ / 2U)
@@ -132,37 +131,16 @@ HAL_StatusTypeDef ad9708_bus_init(ad9708_bus_t *bus,
                                   ad9708_bus_id_t bus_id,
                                   volatile uint32_t *last_hal_status)
 {
-  SPI_HandleTypeDef *hspi;
-  GPIO_TypeDef *cs_port;
-  uint16_t cs_pin;
-
   if (bus == NULL)
   {
     return HAL_ERROR;
   }
 
-  if (bus_id == AD9708_BUS_SPI4)
-  {
-    hspi = &hspi4;
-    cs_port = FPGA_AXIL_SPI4_CS_PORT;
-    cs_pin = FPGA_AXIL_SPI4_CS_PIN;
-  }
-  else if (bus_id == AD9708_BUS_SPI5)
-  {
-    hspi = &hspi5;
-    cs_port = FPGA_AXIL_SPI5_CS_PORT;
-    cs_pin = FPGA_AXIL_SPI5_CS_PIN;
-  }
-  else
+  if (fpga_axil_channel_init_bus(&bus->axil, (fpga_axil_bus_id_t)bus_id,
+                                 last_hal_status) != HAL_OK)
   {
     return HAL_ERROR;
   }
-
-  if (fpga_axil_configure_spi(hspi, last_hal_status) != HAL_OK)
-  {
-    return HAL_ERROR;
-  }
-  fpga_axil_channel_init(&bus->axil, hspi, cs_port, cs_pin, last_hal_status);
   bus->point_count[AD9708_CH1] = AD9708_POINTS_1024;
   bus->point_count[AD9708_CH2] = AD9708_POINTS_1024;
   return HAL_OK;

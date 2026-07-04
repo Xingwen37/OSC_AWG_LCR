@@ -9,7 +9,6 @@
 
 #include "fpga_spi_loopback.h"
 
-#include "gpio.h"
 #include "gpdma.h"
 #include "spi.h"
 #include "tx_api.h"
@@ -544,6 +543,15 @@ static fpga_spi_loopback_result_t validate_channel_samples(ad9288_capture_channe
 
 static void configure_spi_for_capture(SPI_HandleTypeDef *hspi, volatile uint32_t *last_hal_status)
 {
+  if (hspi == NULL)
+  {
+    if (last_hal_status != NULL)
+    {
+      *last_hal_status = HAL_ERROR;
+    }
+    return;
+  }
+
   hspi->Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi->Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
@@ -557,12 +565,50 @@ static void configure_spi_for_capture(SPI_HandleTypeDef *hspi, volatile uint32_t
   }
 }
 
-static ad9288_capture_channel_t make_channel_a(void)
+static uint32_t bus_to_pass_mask(fpga_axil_bus_id_t bus_id)
+{
+  switch (bus_id)
+  {
+    case FPGA_AXIL_BUS_SPI2:
+      return FPGA_SPI2_MASK;
+    case FPGA_AXIL_BUS_SPI3:
+      return FPGA_SPI3_MASK;
+    case FPGA_AXIL_BUS_SPI4:
+      return FPGA_SPI4_MASK;
+    case FPGA_AXIL_BUS_SPI5:
+      return FPGA_SPI5_MASK;
+    default:
+      return 0UL;
+  }
+}
+
+static void init_loopback_spi(fpga_spi_channel_t *spi,
+                              fpga_axil_bus_id_t bus_id,
+                              volatile uint32_t *last_hal_status)
+{
+  fpga_axil_channel_t axil;
+
+  if (fpga_axil_channel_init_bus(&axil, bus_id, last_hal_status) != HAL_OK)
+  {
+    return;
+  }
+  spi->hspi = axil.hspi;
+  spi->cs_port = axil.cs_port;
+  spi->cs_pin = axil.cs_pin;
+  spi->seq = 0U;
+  spi->pending_seq = 0U;
+  spi->pending_cmd = 0U;
+  spi->pending_address = 0U;
+  spi->response_retries = 0U;
+  spi->last_hal_status = last_hal_status;
+}
+
+static ad9288_capture_channel_t make_channel_a(fpga_axil_bus_id_t bus_id)
 {
   ad9288_capture_channel_t channel = {
-    .spi = {&hspi2, GPIOC, GPIO_PIN_1, 0U, 0U, 0U, 0U, 0U, &g_ad9288_last_hal_status},
+    .spi = {NULL, NULL, 0U, 0U, 0U, 0U, 0U, 0U, &g_ad9288_last_hal_status},
     .id_value = AD9288_ID_VALUE,
-    .pass_mask = FPGA_SPI2_MASK,
+    .pass_mask = bus_to_pass_mask(bus_id),
     .samples = g_ad9288_capture_samples,
     .capture_count = &g_ad9288_capture_count,
     .capture_seq = &g_ad9288_capture_seq,
@@ -598,15 +644,16 @@ static ad9288_capture_channel_t make_channel_a(void)
     .minmax_addr = AD9288_ADC_A_MINMAX_ADDR,
     .frontend_owner = 1U
   };
+  init_loopback_spi(&channel.spi, bus_id, &g_ad9288_last_hal_status);
   return channel;
 }
 
-static ad9288_capture_channel_t make_channel_b(void)
+static ad9288_capture_channel_t make_channel_b(fpga_axil_bus_id_t bus_id)
 {
   ad9288_capture_channel_t channel = {
-    .spi = {&hspi3, GPIOD, GPIO_PIN_7, 0U, 0U, 0U, 0U, 0U, &g_ad9288_b_last_hal_status},
+    .spi = {NULL, NULL, 0U, 0U, 0U, 0U, 0U, 0U, &g_ad9288_b_last_hal_status},
     .id_value = AD9288_ID_VALUE,
-    .pass_mask = FPGA_SPI3_MASK,
+    .pass_mask = bus_to_pass_mask(bus_id),
     .samples = g_ad9288_b_capture_samples,
     .capture_count = &g_ad9288_b_capture_count,
     .capture_seq = &g_ad9288_b_capture_seq,
@@ -642,6 +689,7 @@ static ad9288_capture_channel_t make_channel_b(void)
     .minmax_addr = AD9288_ADC_B_MINMAX_ADDR,
     .frontend_owner = 0U
   };
+  init_loopback_spi(&channel.spi, bus_id, &g_ad9288_b_last_hal_status);
   return channel;
 }
 
@@ -1052,12 +1100,13 @@ static fpga_spi_loopback_result_t capture_channel(ad9288_capture_channel_t *chan
   return validate_channel_samples(channel);
 }
 
-void fpga_spi_loopback_init(void)
+void fpga_spi_loopback_init_bus(fpga_axil_bus_id_t channel_a_bus,
+                                fpga_axil_bus_id_t channel_b_bus)
 {
-  ad9288_capture_channel_t channel_a = make_channel_a();
-  ad9288_capture_channel_t channel_b = make_channel_b();
-  configure_spi_for_capture(&hspi2, &g_ad9288_last_hal_status);
-  configure_spi_for_capture(&hspi3, &g_ad9288_b_last_hal_status);
+  ad9288_capture_channel_t channel_a = make_channel_a(channel_a_bus);
+  ad9288_capture_channel_t channel_b = make_channel_b(channel_b_bus);
+  configure_spi_for_capture(channel_a.spi.hspi, &g_ad9288_last_hal_status);
+  configure_spi_for_capture(channel_b.spi.hspi, &g_ad9288_b_last_hal_status);
   reset_channel_stats(&channel_a);
   reset_channel_stats(&channel_b);
   g_fpga_spi_hw_sample_count = 0U;
@@ -1066,11 +1115,17 @@ void fpga_spi_loopback_init(void)
   g_fpga_spi_hw_fail_mask = 0U;
 }
 
-fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void)
+void fpga_spi_loopback_init(void)
+{
+  fpga_spi_loopback_init_bus(FPGA_AXIL_BUS_SPI2, FPGA_AXIL_BUS_SPI3);
+}
+
+fpga_spi_loopback_result_t fpga_spi_loopback_selftest_bus(fpga_axil_bus_id_t channel_a_bus,
+                                                          fpga_axil_bus_id_t channel_b_bus)
 {
   static uint32_t last_tick;
-  ad9288_capture_channel_t channel_a = make_channel_a();
-  ad9288_capture_channel_t channel_b = make_channel_b();
+  ad9288_capture_channel_t channel_a = make_channel_a(channel_a_bus);
+  ad9288_capture_channel_t channel_b = make_channel_b(channel_b_bus);
   uint32_t now = HAL_GetTick();
   fpga_spi_loopback_result_t result_a;
   fpga_spi_loopback_result_t result_b;
@@ -1092,11 +1147,23 @@ fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void)
   return (fpga_spi_loopback_result_t)g_fpga_spi_hw_result;
 }
 
-void fpga_spi_gpdma_startup_test(void)
+fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void)
+{
+  return fpga_spi_loopback_selftest_bus(FPGA_AXIL_BUS_SPI2, FPGA_AXIL_BUS_SPI3);
+}
+
+void fpga_spi_gpdma_startup_test_bus(fpga_axil_bus_id_t channel_a_bus,
+                                     fpga_axil_bus_id_t channel_b_bus)
 {
   g_fpga_spi_gpdma_test_done = 0U;
-  g_fpga_spi_gpdma_test_result = (uint32_t)fpga_spi_loopback_selftest();
+  g_fpga_spi_gpdma_test_result =
+      (uint32_t)fpga_spi_loopback_selftest_bus(channel_a_bus, channel_b_bus);
   g_fpga_spi_gpdma_test_pass_mask = g_fpga_spi_hw_pass_mask;
   g_fpga_spi_gpdma_test_fail_mask = g_fpga_spi_hw_fail_mask;
   g_fpga_spi_gpdma_test_done = 0x47504431UL;
+}
+
+void fpga_spi_gpdma_startup_test(void)
+{
+  fpga_spi_gpdma_startup_test_bus(FPGA_AXIL_BUS_SPI2, FPGA_AXIL_BUS_SPI3);
 }

@@ -85,6 +85,14 @@
 #define FPGA_SPI_GPDMA_STARTUP_TEST 0
 #endif
 
+#ifndef FPGA_SPI_GPDMA_A_SPI_BUS
+#define FPGA_SPI_GPDMA_A_SPI_BUS 2
+#endif
+
+#ifndef FPGA_SPI_GPDMA_B_SPI_BUS
+#define FPGA_SPI_GPDMA_B_SPI_BUS 3
+#endif
+
 #ifndef FPGA_SPI_CONNECTIVITY_STARTUP_TEST
 #define FPGA_SPI_CONNECTIVITY_STARTUP_TEST 0
 #endif
@@ -97,8 +105,16 @@
 #define DAC8562_CLOSED_LOOP_STARTUP_TEST 0
 #endif
 
+#ifndef DAC8562_TEST_SPI_BUS
+#define DAC8562_TEST_SPI_BUS 2
+#endif
+
 #ifndef AD9708_FULL_STARTUP_TEST
 #define AD9708_FULL_STARTUP_TEST 0
+#endif
+
+#ifndef AD9708_TEST_SPI_BUS
+#define AD9708_TEST_SPI_BUS 4
 #endif
 
 #ifndef AD9708_SCOPE_SWEEP_TEST
@@ -107,6 +123,10 @@
 
 #ifndef AD9288_SCOPE_STARTUP_TEST
 #define AD9288_SCOPE_STARTUP_TEST 0
+#endif
+
+#ifndef AD9288_TEST_SPI_BUS
+#define AD9288_TEST_SPI_BUS 4
 #endif
 
 #ifndef FS_SDNAND_STARTUP_TEST
@@ -243,7 +263,8 @@ int main(void)
   sys_mpu_config();
 
 #if FPGA_SPI_GPDMA_STARTUP_TEST
-  fpga_spi_gpdma_startup_test();
+  fpga_spi_gpdma_startup_test_bus((fpga_axil_bus_id_t)FPGA_SPI_GPDMA_A_SPI_BUS,
+                                  (fpga_axil_bus_id_t)FPGA_SPI_GPDMA_B_SPI_BUS);
 #endif
 #if FPGA_SPI_CONNECTIVITY_STARTUP_TEST
   fpga_spi_connectivity_init();
@@ -252,16 +273,16 @@ int main(void)
   ad_da_spi_entry_startup_test();
 #endif
 #if DAC8562_CLOSED_LOOP_STARTUP_TEST
-  dac8562_closed_loop_startup_test();
+  dac8562_closed_loop_startup_test_bus((fpga_axil_bus_id_t)DAC8562_TEST_SPI_BUS);
 #endif
 #if AD9708_FULL_STARTUP_TEST
-  ad9708_full_startup_test();
+  ad9708_full_startup_test_bus((ad9708_bus_id_t)AD9708_TEST_SPI_BUS);
 #endif
 #if AD9708_SCOPE_SWEEP_TEST
-  ad9708_scope_sweep_test();
+  ad9708_scope_sweep_test_bus((ad9708_bus_id_t)AD9708_TEST_SPI_BUS);
 #endif
 #if AD9288_SCOPE_STARTUP_TEST
-  ad9288_scope_startup_test();
+  ad9288_scope_startup_test_bus((fpga_axil_bus_id_t)AD9288_TEST_SPI_BUS);
 #endif
 #if FS_SDNAND_STARTUP_TEST
   fs_sdnand_startup_test();

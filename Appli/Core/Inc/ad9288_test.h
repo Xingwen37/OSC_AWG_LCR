@@ -14,6 +14,7 @@
 extern "C" {
 #endif
 
+#include "fpga_axil.h"
 #include "main.h"
 #include <stdint.h>
 
@@ -43,6 +44,7 @@ extern volatile uint32_t g_ad9288_scope_test_adc_b_minmax;
 extern volatile uint32_t g_ad9288_scope_test_adc_a_clip;
 extern volatile uint32_t g_ad9288_scope_test_adc_b_clip;
 
+void ad9288_scope_startup_test_bus(fpga_axil_bus_id_t bus_id);
 void ad9288_scope_startup_test(void);
 
 #ifdef __cplusplus

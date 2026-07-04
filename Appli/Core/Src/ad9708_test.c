@@ -55,6 +55,9 @@ volatile uint32_t g_ad9708_test_capture_data;
 volatile uint32_t g_ad9708_test_spi5_probe_id;
 volatile uint32_t g_ad9708_test_spi5_probe_error;
 volatile uint32_t g_ad9708_test_spi5_probe_hal_status;
+volatile uint32_t g_ad9708_test_probe_id[4];
+volatile uint32_t g_ad9708_test_probe_error[4];
+volatile uint32_t g_ad9708_test_probe_hal_status[4];
 
 static int expect_ok(HAL_StatusTypeDef status, uint32_t error_code)
 {
@@ -191,35 +194,51 @@ static int verify_driver_validation(ad9708_bus_t *bus)
   return 1;
 }
 
-static void probe_spi5_entry(void)
+static void probe_bus_entry(ad9708_bus_id_t bus_id, uint32_t index)
 {
-  ad9708_bus_t spi5;
+  ad9708_bus_t bus;
   uint32_t data = 0xFFFFFFFFUL;
 
-  g_ad9708_test_spi5_probe_id = data;
-  g_ad9708_test_spi5_probe_error = 0UL;
-  g_ad9708_test_spi5_probe_hal_status = HAL_OK;
+  if (index >= 4UL)
+  {
+    return;
+  }
 
-  if (ad9708_bus_init(&spi5, AD9708_BUS_SPI5,
-                      &g_ad9708_test_spi5_probe_hal_status) != HAL_OK)
+  g_ad9708_test_probe_id[index] = data;
+  g_ad9708_test_probe_error[index] = 0UL;
+  g_ad9708_test_probe_hal_status[index] = HAL_OK;
+
+  if (ad9708_bus_init(&bus, bus_id,
+                      &g_ad9708_test_probe_hal_status[index]) != HAL_OK)
   {
-    g_ad9708_test_spi5_probe_error = 0x0F0101UL;
+    g_ad9708_test_probe_error[index] = 0x0F0101UL + index;
     return;
   }
-  if (ad9708_read32(&spi5, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_ID), &data) != HAL_OK)
+  if (ad9708_read32(&bus, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_ID), &data) != HAL_OK)
   {
-    g_ad9708_test_spi5_probe_error = 0x0F0201UL;
-    g_ad9708_test_spi5_probe_id = data;
+    g_ad9708_test_probe_error[index] = 0x0F0201UL + index;
+    g_ad9708_test_probe_id[index] = data;
     return;
   }
-  g_ad9708_test_spi5_probe_id = data;
+  g_ad9708_test_probe_id[index] = data;
   if (data != AC7100B_AD_DA_ID_VALUE)
   {
-    g_ad9708_test_spi5_probe_error = 0x0F0202UL;
+    g_ad9708_test_probe_error[index] = 0x0F0202UL + index;
   }
 }
 
-static int configure_and_verify_awg(ad9708_bus_t *spi4)
+static void probe_all_entries(void)
+{
+  probe_bus_entry(AD9708_BUS_SPI2, 0UL);
+  probe_bus_entry(AD9708_BUS_SPI3, 1UL);
+  probe_bus_entry(AD9708_BUS_SPI4, 2UL);
+  probe_bus_entry(AD9708_BUS_SPI5, 3UL);
+  g_ad9708_test_spi5_probe_id = g_ad9708_test_probe_id[3];
+  g_ad9708_test_spi5_probe_error = g_ad9708_test_probe_error[3];
+  g_ad9708_test_spi5_probe_hal_status = g_ad9708_test_probe_hal_status[3];
+}
+
+static int configure_and_verify_awg(ad9708_bus_t *bus)
 {
   ad9708_channel_config_t ch1;
   ad9708_channel_config_t ch2;
@@ -237,16 +256,16 @@ static int configure_and_verify_awg(ad9708_bus_t *spi4)
   ch2.step_q16 = AD9708_TEST_DAC2_HZ;
 
   g_ad9708_test_phase = 0x040100UL;
-  if (!expect_ok(ad9708_stop(spi4), 0x040101UL) ||
-      !expect_ok(ad9708_configure_channel(spi4, AD9708_CH1, &ch1), 0x040102UL) ||
-      !expect_ok(ad9708_configure_channel(spi4, AD9708_CH2, &ch2), 0x040103UL) ||
-      !expect_ok(ad9708_generate(spi4, AD9708_CH1), 0x040104UL) ||
-      !expect_ok(ad9708_generate(spi4, AD9708_CH2), 0x040105UL))
+  if (!expect_ok(ad9708_stop(bus), 0x040101UL) ||
+      !expect_ok(ad9708_configure_channel(bus, AD9708_CH1, &ch1), 0x040102UL) ||
+      !expect_ok(ad9708_configure_channel(bus, AD9708_CH2, &ch2), 0x040103UL) ||
+      !expect_ok(ad9708_generate(bus, AD9708_CH1), 0x040104UL) ||
+      !expect_ok(ad9708_generate(bus, AD9708_CH2), 0x040105UL))
   {
     return 0;
   }
 
-  if (!expect_ok(ad9708_read32(spi4, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC1_CFG),
+  if (!expect_ok(ad9708_read32(bus, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC1_CFG),
                                &data), 0x040201UL) ||
       !expect_value(data, AC7100B_DAC_CFG_VALUE(1U, 255U, 128U), 0x040202UL))
   {
@@ -254,7 +273,7 @@ static int configure_and_verify_awg(ad9708_bus_t *spi4)
   }
   g_ad9708_test_dac1_cfg = data;
 
-  if (!expect_ok(ad9708_read32(spi4, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC2_CFG),
+  if (!expect_ok(ad9708_read32(bus, AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC2_CFG),
                                &data), 0x040203UL) ||
       !expect_value(data, AC7100B_DAC_CFG_VALUE(1U, 255U, 128U), 0x040204UL))
   {
@@ -262,7 +281,7 @@ static int configure_and_verify_awg(ad9708_bus_t *spi4)
   }
   g_ad9708_test_dac2_cfg = data;
 
-  if (!expect_ok(ad9708_read32(spi4,
+  if (!expect_ok(ad9708_read32(bus,
                                AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC1_FREQ_WORD_LO),
                                &data), 0x040301UL) ||
       !expect_value(data, AD9708_TEST_DAC1_FTW_LO, 0x040302UL))
@@ -271,7 +290,7 @@ static int configure_and_verify_awg(ad9708_bus_t *spi4)
   }
   g_ad9708_test_dac1_ftw_lo = data;
 
-  if (!expect_ok(ad9708_read32(spi4,
+  if (!expect_ok(ad9708_read32(bus,
                                AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC1_FREQ_WORD_HI),
                                &data), 0x040303UL) ||
       !expect_value(data, AD9708_TEST_DAC1_FTW_HI, 0x040304UL))
@@ -280,7 +299,7 @@ static int configure_and_verify_awg(ad9708_bus_t *spi4)
   }
   g_ad9708_test_dac1_ftw_hi = data;
 
-  if (!expect_ok(ad9708_read32(spi4,
+  if (!expect_ok(ad9708_read32(bus,
                                AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC2_FREQ_WORD_LO),
                                &data), 0x040305UL) ||
       !expect_value(data, AD9708_TEST_DAC2_FTW_LO, 0x040306UL))
@@ -289,7 +308,7 @@ static int configure_and_verify_awg(ad9708_bus_t *spi4)
   }
   g_ad9708_test_dac2_ftw_lo = data;
 
-  if (!expect_ok(ad9708_read32(spi4,
+  if (!expect_ok(ad9708_read32(bus,
                                AC7100B_AD_DA_ADDR(AC7100B_AD_DA_REG_DAC2_FREQ_WORD_HI),
                                &data), 0x040307UL) ||
       !expect_value(data, AD9708_TEST_DAC2_FTW_HI, 0x040308UL))
@@ -298,9 +317,9 @@ static int configure_and_verify_awg(ad9708_bus_t *spi4)
   }
   g_ad9708_test_dac2_ftw_hi = data;
 
-  if (!expect_ok(ad9708_start(spi4), 0x040401UL) ||
-      !expect_ok(ad9708_wait_not_busy(spi4, AD9708_TEST_TIMEOUT_MS), 0x040402UL) ||
-      !expect_ok(ad9708_get_status(spi4, &data), 0x040403UL) ||
+  if (!expect_ok(ad9708_start(bus), 0x040401UL) ||
+      !expect_ok(ad9708_wait_not_busy(bus, AD9708_TEST_TIMEOUT_MS), 0x040402UL) ||
+      !expect_ok(ad9708_get_status(bus, &data), 0x040403UL) ||
       !expect_mask(data, AC7100B_STATUS_MMCM_LOCKED, AC7100B_STATUS_MMCM_LOCKED,
                    0x040404UL))
   {
@@ -475,24 +494,30 @@ static void init_test_state(void)
   g_ad9708_test_spi5_probe_id = 0UL;
   g_ad9708_test_spi5_probe_error = 0UL;
   g_ad9708_test_spi5_probe_hal_status = 0UL;
+  for (uint32_t i = 0UL; i < 4UL; ++i)
+  {
+    g_ad9708_test_probe_id[i] = 0UL;
+    g_ad9708_test_probe_error[i] = 0UL;
+    g_ad9708_test_probe_hal_status[i] = 0UL;
+  }
 }
 
-void ad9708_scope_sweep_test(void)
+void ad9708_scope_sweep_test_bus(ad9708_bus_id_t bus_id)
 {
-  ad9708_bus_t spi4;
+  ad9708_bus_t bus;
 
   init_test_state();
   g_ad9708_test_phase = 0xA0000000UL;
 
-  if (!expect_ok(ad9708_bus_init(&spi4, AD9708_BUS_SPI4,
+  if (!expect_ok(ad9708_bus_init(&bus, bus_id,
                                  &g_ad9708_test_last_hal_status), 0xA0000101UL) ||
-      !verify_id_version(&spi4, 0xA0000200UL) ||
-      !verify_static_status(&spi4, 0xA0000300UL) ||
-      !configure_and_verify_awg(&spi4))
+      !verify_id_version(&bus, 0xA0000200UL) ||
+      !verify_static_status(&bus, 0xA0000300UL) ||
+      !configure_and_verify_awg(&bus))
   {
     return;
   }
-  probe_spi5_entry();
+  probe_all_entries();
   g_ad9708_test_case_count = 1UL;
   g_ad9708_test_pass_count = 1UL;
 
@@ -502,47 +527,57 @@ void ad9708_scope_sweep_test(void)
   }
 }
 
-void ad9708_full_startup_test(void)
+void ad9708_scope_sweep_test(void)
 {
-  ad9708_bus_t spi4;
+  ad9708_scope_sweep_test_bus(AD9708_BUS_SPI4);
+}
+
+void ad9708_full_startup_test_bus(ad9708_bus_id_t bus_id)
+{
+  ad9708_bus_t bus;
 
   init_test_state();
 
-  if (!expect_ok(ad9708_bus_init(&spi4, AD9708_BUS_SPI4,
+  if (!expect_ok(ad9708_bus_init(&bus, bus_id,
                                  &g_ad9708_test_last_hal_status), 0x000101UL))
   {
     return;
   }
-  probe_spi5_entry();
+  probe_all_entries();
 
   g_ad9708_test_case_count++;
-  if (!verify_id_version(&spi4, 0x0100UL) ||
-      !verify_static_status(&spi4, 0x0300UL))
+  if (!verify_id_version(&bus, 0x0100UL) ||
+      !verify_static_status(&bus, 0x0300UL))
   {
     return;
   }
   g_ad9708_test_pass_count++;
 
   g_ad9708_test_case_count++;
-  if (!verify_driver_validation(&spi4))
+  if (!verify_driver_validation(&bus))
   {
     return;
   }
   g_ad9708_test_pass_count++;
 
   g_ad9708_test_case_count++;
-  if (!configure_and_verify_awg(&spi4))
+  if (!configure_and_verify_awg(&bus))
   {
     return;
   }
   g_ad9708_test_pass_count++;
 
   g_ad9708_test_case_count++;
-  if (!verify_scope_and_iq_registers(&spi4))
+  if (!verify_scope_and_iq_registers(&bus))
   {
     return;
   }
   g_ad9708_test_pass_count++;
 
   g_ad9708_test_phase = 0xFFFF0001UL;
+}
+
+void ad9708_full_startup_test(void)
+{
+  ad9708_full_startup_test_bus(AD9708_BUS_SPI4);
 }

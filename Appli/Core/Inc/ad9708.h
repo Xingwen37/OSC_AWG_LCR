@@ -21,6 +21,8 @@ extern "C" {
 
 typedef enum
 {
+  AD9708_BUS_SPI2 = 2,
+  AD9708_BUS_SPI3 = 3,
   AD9708_BUS_SPI4 = 4,
   AD9708_BUS_SPI5 = 5
 } ad9708_bus_id_t;

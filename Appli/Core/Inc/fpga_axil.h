@@ -26,6 +26,14 @@ extern "C" {
 #define FPGA_AXIL_SPI5_CS_PORT GPIOH
 #define FPGA_AXIL_SPI5_CS_PIN  GPIO_PIN_6
 
+typedef enum
+{
+  FPGA_AXIL_BUS_SPI2 = 2,
+  FPGA_AXIL_BUS_SPI3 = 3,
+  FPGA_AXIL_BUS_SPI4 = 4,
+  FPGA_AXIL_BUS_SPI5 = 5
+} fpga_axil_bus_id_t;
+
 typedef struct
 {
   SPI_HandleTypeDef *hspi;
@@ -46,6 +54,9 @@ void fpga_axil_channel_init(fpga_axil_channel_t *ch,
                             volatile uint32_t *last_hal_status);
 HAL_StatusTypeDef fpga_axil_configure_spi(SPI_HandleTypeDef *hspi,
                                           volatile uint32_t *last_hal_status);
+HAL_StatusTypeDef fpga_axil_channel_init_bus(fpga_axil_channel_t *ch,
+                                             fpga_axil_bus_id_t bus_id,
+                                             volatile uint32_t *last_hal_status);
 HAL_StatusTypeDef fpga_axil_read32(fpga_axil_channel_t *ch,
                                    uint32_t address,
                                    uint32_t *data);

@@ -276,6 +276,43 @@ void fpga_axil_channel_init(fpga_axil_channel_t *ch,
   cs_high(ch);
 }
 
+static HAL_StatusTypeDef resolve_bus(fpga_axil_bus_id_t bus_id,
+                                     SPI_HandleTypeDef **hspi,
+                                     GPIO_TypeDef **cs_port,
+                                     uint16_t *cs_pin)
+{
+  if ((hspi == NULL) || (cs_port == NULL) || (cs_pin == NULL))
+  {
+    return HAL_ERROR;
+  }
+
+  switch (bus_id)
+  {
+    case FPGA_AXIL_BUS_SPI2:
+      *hspi = &hspi2;
+      *cs_port = FPGA_AXIL_SPI2_CS_PORT;
+      *cs_pin = FPGA_AXIL_SPI2_CS_PIN;
+      return HAL_OK;
+    case FPGA_AXIL_BUS_SPI3:
+      *hspi = &hspi3;
+      *cs_port = FPGA_AXIL_SPI3_CS_PORT;
+      *cs_pin = FPGA_AXIL_SPI3_CS_PIN;
+      return HAL_OK;
+    case FPGA_AXIL_BUS_SPI4:
+      *hspi = &hspi4;
+      *cs_port = FPGA_AXIL_SPI4_CS_PORT;
+      *cs_pin = FPGA_AXIL_SPI4_CS_PIN;
+      return HAL_OK;
+    case FPGA_AXIL_BUS_SPI5:
+      *hspi = &hspi5;
+      *cs_port = FPGA_AXIL_SPI5_CS_PORT;
+      *cs_pin = FPGA_AXIL_SPI5_CS_PIN;
+      return HAL_OK;
+    default:
+      return HAL_ERROR;
+  }
+}
+
 HAL_StatusTypeDef fpga_axil_configure_spi(SPI_HandleTypeDef *hspi,
                                           volatile uint32_t *last_hal_status)
 {
@@ -304,6 +341,25 @@ HAL_StatusTypeDef fpga_axil_configure_spi(SPI_HandleTypeDef *hspi,
     *last_hal_status = HAL_ERROR;
   }
   return HAL_ERROR;
+}
+
+HAL_StatusTypeDef fpga_axil_channel_init_bus(fpga_axil_channel_t *ch,
+                                             fpga_axil_bus_id_t bus_id,
+                                             volatile uint32_t *last_hal_status)
+{
+  SPI_HandleTypeDef *hspi;
+  GPIO_TypeDef *cs_port;
+  uint16_t cs_pin;
+
+  if ((ch == NULL) ||
+      (resolve_bus(bus_id, &hspi, &cs_port, &cs_pin) != HAL_OK) ||
+      (fpga_axil_configure_spi(hspi, last_hal_status) != HAL_OK))
+  {
+    return HAL_ERROR;
+  }
+
+  fpga_axil_channel_init(ch, hspi, cs_port, cs_pin, last_hal_status);
+  return HAL_OK;
 }
 
 HAL_StatusTypeDef fpga_axil_read32(fpga_axil_channel_t *ch,

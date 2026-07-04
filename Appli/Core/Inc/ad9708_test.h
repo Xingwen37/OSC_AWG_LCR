@@ -14,6 +14,7 @@
 extern "C" {
 #endif
 
+#include "ad9708.h"
 #include "main.h"
 #include <stdint.h>
 
@@ -50,8 +51,13 @@ extern volatile uint32_t g_ad9708_test_capture_data;
 extern volatile uint32_t g_ad9708_test_spi5_probe_id;
 extern volatile uint32_t g_ad9708_test_spi5_probe_error;
 extern volatile uint32_t g_ad9708_test_spi5_probe_hal_status;
+extern volatile uint32_t g_ad9708_test_probe_id[4];
+extern volatile uint32_t g_ad9708_test_probe_error[4];
+extern volatile uint32_t g_ad9708_test_probe_hal_status[4];
 
+void ad9708_full_startup_test_bus(ad9708_bus_id_t bus_id);
 void ad9708_full_startup_test(void);
+void ad9708_scope_sweep_test_bus(ad9708_bus_id_t bus_id);
 void ad9708_scope_sweep_test(void);
 
 #ifdef __cplusplus

@@ -10,8 +10,6 @@
 #include "ad9288_test.h"
 
 #include "ac7100b_ad_da_regs.h"
-#include "fpga_axil.h"
-#include "spi.h"
 
 #define AD9288_SCOPE_SAMPLE_HZ       AC7100B_AD_DA_SAMPLE_CLOCK_100M
 #define AD9288_SCOPE_DEPTH           256UL
@@ -118,16 +116,15 @@ static void init_state(void)
   g_ad9288_scope_test_adc_b_clip = 0UL;
 }
 
-static int init_bus(void)
+static int init_bus(fpga_axil_bus_id_t bus_id)
 {
   g_ad9288_scope_test_phase = 0x010000UL;
-  if (!expect_ok(fpga_axil_configure_spi(&hspi4, &g_ad9288_scope_test_last_hal_status),
+  if (!expect_ok(fpga_axil_channel_init_bus(&s_ad9288_ch, bus_id,
+                                            &g_ad9288_scope_test_last_hal_status),
                  0x010001UL))
   {
     return 0;
   }
-  fpga_axil_channel_init(&s_ad9288_ch, &hspi4, FPGA_AXIL_SPI4_CS_PORT,
-                         FPGA_AXIL_SPI4_CS_PIN, &g_ad9288_scope_test_last_hal_status);
   return 1;
 }
 
@@ -295,11 +292,11 @@ static int verify_scope_capture(void)
   return 1;
 }
 
-void ad9288_scope_startup_test(void)
+void ad9288_scope_startup_test_bus(fpga_axil_bus_id_t bus_id)
 {
   init_state();
 
-  if (!init_bus())
+  if (!init_bus(bus_id))
   {
     return;
   }
@@ -326,4 +323,9 @@ void ad9288_scope_startup_test(void)
   g_ad9288_scope_test_pass_count++;
 
   g_ad9288_scope_test_phase = 0xFFFF0001UL;
+}
+
+void ad9288_scope_startup_test(void)
+{
+  ad9288_scope_startup_test_bus(FPGA_AXIL_BUS_SPI4);
 }

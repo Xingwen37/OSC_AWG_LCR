@@ -10,8 +10,6 @@
 #include "dac8562_test.h"
 
 #include "ac7100b_ad_da_regs.h"
-#include "fpga_axil.h"
-#include "spi.h"
 
 #define DAC8562_CONTROL_MODE_MANUAL     0x00000000UL
 #define DAC8562_IDLE_MASK               (AC7100B_DAC8562_STATUS_BUSY | \
@@ -39,12 +37,10 @@ volatile uint32_t g_dac8562_test_zero_a;
 volatile uint32_t g_dac8562_test_zero_b;
 volatile uint32_t g_dac8562_test_last_hal_status;
 
-static fpga_axil_channel_t make_dac_channel(void)
+static HAL_StatusTypeDef init_dac_channel(fpga_axil_channel_t *ch,
+                                          fpga_axil_bus_id_t bus_id)
 {
-  fpga_axil_channel_t ch;
-  fpga_axil_channel_init(&ch, &hspi2, FPGA_AXIL_SPI2_CS_PORT,
-                         FPGA_AXIL_SPI2_CS_PIN, &g_dac8562_test_last_hal_status);
-  return ch;
+  return fpga_axil_channel_init_bus(ch, bus_id, &g_dac8562_test_last_hal_status);
 }
 
 static dac8562_test_result_t fail_test(dac8562_test_error_t error)
@@ -165,35 +161,43 @@ uint16_t dac8562_voltage_mv_to_code(uint32_t millivolts)
   return (uint16_t)(((millivolts * 65535UL) + 1250UL) / 2500UL);
 }
 
-HAL_StatusTypeDef dac8562_set_codes(uint16_t code_a, uint16_t code_b)
+HAL_StatusTypeDef dac8562_set_codes_bus(fpga_axil_bus_id_t bus_id,
+                                        uint16_t code_a,
+                                        uint16_t code_b)
 {
-  fpga_axil_channel_t ch = make_dac_channel();
-  HAL_StatusTypeDef ret;
+  fpga_axil_channel_t ch;
 
-  ret = fpga_axil_configure_spi(&hspi2, &g_dac8562_test_last_hal_status);
-  if (ret != HAL_OK)
+  if (init_dac_channel(&ch, bus_id) != HAL_OK)
   {
-    return ret;
+    return HAL_ERROR;
   }
   return dac8562_set_codes_on_channel(&ch, code_a, code_b);
 }
 
-HAL_StatusTypeDef dac8562_zero_outputs(void)
+HAL_StatusTypeDef dac8562_set_codes(uint16_t code_a, uint16_t code_b)
 {
-  fpga_axil_channel_t ch = make_dac_channel();
-  HAL_StatusTypeDef ret;
+  return dac8562_set_codes_bus(FPGA_AXIL_BUS_SPI2, code_a, code_b);
+}
 
-  ret = fpga_axil_configure_spi(&hspi2, &g_dac8562_test_last_hal_status);
-  if (ret != HAL_OK)
+HAL_StatusTypeDef dac8562_zero_outputs_bus(fpga_axil_bus_id_t bus_id)
+{
+  fpga_axil_channel_t ch;
+
+  if (init_dac_channel(&ch, bus_id) != HAL_OK)
   {
-    return ret;
+    return HAL_ERROR;
   }
   return dac8562_zero_outputs_on_channel(&ch);
 }
 
-dac8562_test_result_t dac8562_closed_loop_test(void)
+HAL_StatusTypeDef dac8562_zero_outputs(void)
 {
-  fpga_axil_channel_t ch = make_dac_channel();
+  return dac8562_zero_outputs_bus(FPGA_AXIL_BUS_SPI2);
+}
+
+dac8562_test_result_t dac8562_closed_loop_test_bus(fpga_axil_bus_id_t bus_id)
+{
+  fpga_axil_channel_t ch;
   uint32_t data = 0U;
   const uint16_t target_a = dac8562_voltage_mv_to_code(625U);
   const uint16_t target_b = dac8562_voltage_mv_to_code(1250U);
@@ -216,7 +220,7 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   g_dac8562_test_zero_a = 0xFFFFFFFFUL;
   g_dac8562_test_zero_b = 0xFFFFFFFFUL;
 
-  if (fpga_axil_configure_spi(&hspi2, &g_dac8562_test_last_hal_status) != HAL_OK)
+  if (init_dac_channel(&ch, bus_id) != HAL_OK)
   {
     return fail_test(DAC8562_TEST_ERR_SPI);
   }
@@ -361,9 +365,19 @@ dac8562_test_result_t dac8562_closed_loop_test(void)
   return DAC8562_TEST_PASS;
 }
 
-void dac8562_closed_loop_startup_test(void)
+dac8562_test_result_t dac8562_closed_loop_test(void)
+{
+  return dac8562_closed_loop_test_bus(FPGA_AXIL_BUS_SPI2);
+}
+
+void dac8562_closed_loop_startup_test_bus(fpga_axil_bus_id_t bus_id)
 {
   g_dac8562_test_done = 0U;
-  g_dac8562_test_result = (uint32_t)dac8562_closed_loop_test();
+  g_dac8562_test_result = (uint32_t)dac8562_closed_loop_test_bus(bus_id);
   g_dac8562_test_done = 0x44414331UL;
+}
+
+void dac8562_closed_loop_startup_test(void)
+{
+  dac8562_closed_loop_startup_test_bus(FPGA_AXIL_BUS_SPI2);
 }

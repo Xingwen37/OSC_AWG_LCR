@@ -14,6 +14,7 @@
 extern "C" {
 #endif
 
+#include "fpga_axil.h"
 #include "main.h"
 #include <stdint.h>
 
@@ -172,8 +173,14 @@ extern volatile uint32_t g_ad9288_b_last_word_index;
 extern volatile uint32_t g_ad9288_b_flat_run_max;
 extern volatile uint32_t g_ad9288_b_saturation_count;
 
+void fpga_spi_loopback_init_bus(fpga_axil_bus_id_t channel_a_bus,
+                                fpga_axil_bus_id_t channel_b_bus);
 void fpga_spi_loopback_init(void);
+fpga_spi_loopback_result_t fpga_spi_loopback_selftest_bus(fpga_axil_bus_id_t channel_a_bus,
+                                                          fpga_axil_bus_id_t channel_b_bus);
 fpga_spi_loopback_result_t fpga_spi_loopback_selftest(void);
+void fpga_spi_gpdma_startup_test_bus(fpga_axil_bus_id_t channel_a_bus,
+                                     fpga_axil_bus_id_t channel_b_bus);
 void fpga_spi_gpdma_startup_test(void);
 
 #ifdef __cplusplus
