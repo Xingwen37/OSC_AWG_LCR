@@ -17,7 +17,7 @@ extern void event_init_osc_wave_display(void);
 lv_obj_t * osc_wave_area;
 lv_obj_t * osc_grid_t_labels[OSC_GRID_X_STEPS - 1];
 lv_obj_t * osc_grid_v_labels[OSC_GRID_Y_STEPS - 1];
-lv_obj_t * osc_wave_line[UI_CH_COUNT];
+lv_obj_t * osc_wave_canvas;
 lv_obj_t * osc_cursor_layer;
 lv_obj_t * osc_cursor_line[OSC_CURSOR_COUNT][OSC_AXIS_COUNT];
 lv_obj_t * osc_cursor_label[OSC_CURSOR_COUNT][OSC_AXIS_COUNT];
@@ -39,6 +39,7 @@ static bool s_results_visible = false;
 static lv_obj_t *s_perf_label;
 static bool s_cursor_requested_visible;
 static uint32_t s_cursor_blockers;
+static LV_ATTRIBUTE_LARGE_RAM_ARRAY uint16_t s_wave_canvas_buf[OSC_WAVE_AREA_W * OSC_WAVE_AREA_H];
 
 /* grid 静态点表：line 端点一次性算好，运行期不再变 */
 static lv_obj_t *s_grid_v_lines[OSC_GRID_X_STEPS + 1];
@@ -153,18 +154,17 @@ static void view_osc_wave_display_create_grid(lv_obj_t *parent)
     }
 }
 
-static void view_osc_wave_display_create_wave_lines(lv_obj_t *parent)
+static void view_osc_wave_display_create_wave_canvas(lv_obj_t *parent)
 {
-    static const uint32_t ch_color[UI_CH_COUNT] = {
-        UI_OSC_COLOR_CH1, UI_OSC_COLOR_CH2,
-    };
-
-    for (int ch = 0; ch < UI_CH_COUNT; ch++) {
-        osc_wave_line[ch] = lv_line_create(parent);
-        lv_obj_set_style_line_width(osc_wave_line[ch], 2, 0);
-        lv_obj_set_style_line_color(osc_wave_line[ch], lv_color_hex(ch_color[ch]), 0);
-        lv_obj_remove_flag(osc_wave_line[ch], LV_OBJ_FLAG_CLICKABLE);
-    }
+    osc_wave_canvas = lv_canvas_create(parent);
+    lv_canvas_set_buffer(osc_wave_canvas, s_wave_canvas_buf,
+                         OSC_WAVE_AREA_W, OSC_WAVE_AREA_H,
+                         LV_COLOR_FORMAT_RGB565);
+    lv_canvas_fill_bg(osc_wave_canvas, lv_color_hex(UI_COLOR_BG_MAIN), LV_OPA_COVER);
+    lv_obj_set_pos(osc_wave_canvas, 0, 0);
+    lv_obj_set_size(osc_wave_canvas, OSC_WAVE_AREA_W, OSC_WAVE_AREA_H);
+    lv_obj_remove_flag(osc_wave_canvas, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(osc_wave_canvas, LV_OBJ_FLAG_CLICKABLE);
 }
 
 static void view_osc_wave_display_create_measure_results(lv_obj_t *parent)
@@ -346,11 +346,10 @@ lv_obj_t* view_osc_wave_display_create(lv_obj_t *parent)
     lv_obj_align(waveform_area, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_set_style_pad_all(waveform_area, 0, 0);
 
+    view_osc_wave_display_create_wave_canvas(waveform_area);
+
     /* 网格 + 标签：一次性建完，端点不再变 */
     view_osc_wave_display_create_grid(waveform_area);
-
-    /* 两路波形 line：每帧由 presenter set_points */
-    view_osc_wave_display_create_wave_lines(waveform_area);
 
     /* 光标：与上面所有平级挂在 waveform_area 上。创建顺序在最后，z-order 自动落顶。 */
     view_osc_wave_display_create_measure_results(waveform_area);

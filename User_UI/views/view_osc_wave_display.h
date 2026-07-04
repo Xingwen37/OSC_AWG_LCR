@@ -8,7 +8,7 @@
 extern lv_obj_t * osc_wave_area;
 extern lv_obj_t * osc_grid_t_labels[OSC_GRID_X_STEPS - 1];
 extern lv_obj_t * osc_grid_v_labels[OSC_GRID_Y_STEPS - 1];
-extern lv_obj_t * osc_wave_line[UI_CH_COUNT];
+extern lv_obj_t * osc_wave_canvas;
 extern lv_obj_t * osc_cursor_layer;
 extern lv_obj_t * osc_cursor_line[OSC_CURSOR_COUNT][OSC_AXIS_COUNT];
 extern lv_obj_t * osc_cursor_label[OSC_CURSOR_COUNT][OSC_AXIS_COUNT];
