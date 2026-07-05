@@ -467,7 +467,7 @@ static uint32_t osc_decimation_from_time_scale(float time_scale)
 
     decimation_f = time_scale *
                    (((float)AC7100B_AD_DA_SAMPLE_CLOCK_100M * 10.0f) /
-                    ((float)UI_FPGA_SCOPE_DISPLAY_POINTS * 2.0f));
+                    (float)UI_FPGA_SCOPE_DISPLAY_POINTS);
     if (decimation_f < (float)UI_FPGA_SCOPE_DECIMATION_MIN)
     {
         decimation_f = (float)UI_FPGA_SCOPE_DECIMATION_MIN;
@@ -704,8 +704,7 @@ static HAL_StatusTypeDef run_scope_continuous_frame(void)
 static uint32_t osc_effective_decimation(uint32_t decimation_reg)
 {
     if (decimation_reg <= 1UL) return 1UL;
-    if (decimation_reg > (UINT32_MAX / 2UL)) return UINT32_MAX;
-    return decimation_reg * 2UL;
+    return decimation_reg;
 }
 
 static float osc_display_time_scale_from_decimation(uint32_t decimation_reg)

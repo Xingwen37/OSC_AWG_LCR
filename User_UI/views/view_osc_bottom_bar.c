@@ -1,4 +1,5 @@
 #include "view_osc_bottom_bar.h"
+#include "common/osc_format.h"
 #include "common/ui_osc_meta.h"
 #include "core/ui_module.h"
 #include "data/osc_data.h"
@@ -23,20 +24,6 @@ static const char *osc_coupling_text(osc_coupling_t coupling)
     case OSC_COUPLING_GND: return "GND";
     case OSC_COUPLING_DC:
     default:               return "DC";
-    }
-}
-
-static void format_volts(char *buf, size_t len, float value, const char *suffix)
-{
-    float abs_v = value < 0.0f ? -value : value;
-    const char *sign = value < 0.0f ? "-" : "";
-
-    if (abs_v < 1.0f) {
-        snprintf(buf, len, "%s%.0fmV%s", sign, abs_v * 1000.0f, suffix);
-    } else if (abs_v < 10.0f) {
-        snprintf(buf, len, "%s%.2fV%s", sign, abs_v, suffix);
-    } else {
-        snprintf(buf, len, "%s%.0fV%s", sign, abs_v, suffix);
     }
 }
 
@@ -136,7 +123,7 @@ void view_osc_bottom_bar_update(void)
         bool selected = selected_channel == ch;
         char text[32];
 
-        format_volts(text, sizeof(text), s.voltage_scale[ch], "/div");
+        osc_format_voltage_with_suffix(text, sizeof(text), s.voltage_scale[ch], "/div");
         lv_label_set_text(osc_ch_scale_label[ch], text);
 
         snprintf(text, sizeof(text), "%s  %s", osc_coupling_text(s.coupling[ch]), s.ch_enabled[ch] ? "ON" : "OFF");

@@ -1,5 +1,6 @@
 #include "view_osc_horizontal_toolbar.h"
 
+#include "common/osc_format.h"
 #include "common/ui_conf.h"
 #include "data/osc_data.h"
 #include <stdio.h>
@@ -136,10 +137,15 @@ void view_osc_horizontal_toolbar_update(lv_obj_t *container)
     (void)container;
 
     osc_state_t s;
+    char text[32];
+    char value[24];
     osc_data_snapshot(&s);
 
-    lv_label_set_text(osc_horizontal_value_time, "Time");
-    lv_label_set_text(osc_horizontal_value_pos, "H Pos");
+    osc_format_time(value, sizeof(value), s.time_scale);
+    snprintf(text, sizeof(text), "%s/div", value);
+    lv_label_set_text(osc_horizontal_value_time, text);
+    osc_format_time(text, sizeof(text), s.time_offset);
+    lv_label_set_text(osc_horizontal_value_pos, text);
 
     osc_acquire_mode_t mode = s.acquire_mode;
     if (mode >= OSC_ACQUIRE_COUNT) mode = OSC_ACQUIRE_NORMAL;

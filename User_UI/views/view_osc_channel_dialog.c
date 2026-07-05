@@ -1,5 +1,6 @@
 #include "view_osc_channel_dialog.h"
 
+#include "common/osc_format.h"
 #include "common/ui_osc_meta.h"
 #include "core/ui_module.h"
 #include "models/model_osc_channel_dialog.h"
@@ -166,15 +167,12 @@ static void create_signal_chain(lv_obj_t *parent)
 
 static void format_scale(char *buffer, size_t length, float value)
 {
-    if (value < 1.0f) snprintf(buffer, length, "%.0f mV/div", value * 1000.0f);
-    else snprintf(buffer, length, value < 10.0f ? "%.2g V/div" : "%.0f V/div", value);
+    osc_format_voltage_with_suffix(buffer, length, value, "/div");
 }
 
 static void format_offset(char *buffer, size_t length, float value)
 {
-    float abs_value = value < 0.0f ? -value : value;
-    if (abs_value < 1.0f) snprintf(buffer, length, "%.0f mV", value * 1000.0f);
-    else snprintf(buffer, length, abs_value < 10.0f ? "%.2f V" : "%.0f V", value);
+    osc_format_voltage(buffer, length, value);
 }
 
 static void style_button_selected(lv_obj_t *button, bool selected, uint32_t color)

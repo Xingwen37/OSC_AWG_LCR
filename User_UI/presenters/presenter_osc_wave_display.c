@@ -1,6 +1,7 @@
 #include "presenter_osc_wave_display.h"
 #include "../models/model_osc_wave_display.h"
 #include "../views/view_osc_wave_display.h"
+#include "common/osc_format.h"
 #include "common/osc_voltage_map.h"
 #include "data/osc_data.h"
 #include "common/ui_geom.h"
@@ -577,10 +578,10 @@ void presenter_osc_grid_redraw(void)
     /* 时间标签：跟原 grid_canvas 上的 snprintf("%.1fms", time) 一致 */
     for (int i = 1; i <= OSC_GRID_X_STEPS - 1; i++) {
         int x = i * x_step;
-        float t_ms = (((float)(x - width_half) / width_float) * (10.0f * grid_time_scale) +
-                      st.time_offset) * 1000.0f;
+        float time_s = ((float)(x - width_half) / width_float) * (10.0f * grid_time_scale) +
+                       st.time_offset;
         char text[24];
-        snprintf(text, sizeof(text), "%.3gms", t_ms);
+        osc_format_time(text, sizeof(text), time_s);
         lv_label_set_text(osc_grid_t_labels[i - 1], text);
     }
 
@@ -598,7 +599,7 @@ void presenter_osc_grid_redraw(void)
         float voltage = (float)(height_half - y) / height_float * 10.0f * voltage_scale -
                         voltage_offset;
         char text[24];
-        snprintf(text, sizeof(text), "%.1fV", voltage);
+        osc_format_voltage(text, sizeof(text), voltage);
         lv_label_set_text(osc_grid_v_labels[j - 1], text);
         lv_obj_set_style_text_color(osc_grid_v_labels[j - 1], lv_color_hex(channel_color), 0);
     }

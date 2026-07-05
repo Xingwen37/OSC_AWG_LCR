@@ -1,4 +1,5 @@
 #include "view_osc_wave_display.h"
+#include "common/osc_format.h"
 #include "../common/ui_conf.h"
 #include "../common/ui_geom.h"
 #include "../common/ui_osc_meta.h"
@@ -76,26 +77,16 @@ bool view_osc_wave_display_results_visible(void)
 
 static void format_measure_value(char *buffer, size_t length, ui_meas_type_t type, float value)
 {
-    float abs_value = value < 0.0f ? -value : value;
     if (type == UI_MEAS_TYPE_PCT) {
-        snprintf(buffer, length, "%.1f%%", value);
+        osc_format_percent(buffer, length, value);
     } else if (type == UI_MEAS_TYPE_FREQ) {
-        if (abs_value >= 1000000.0f) snprintf(buffer, length, "%.3g MHz", value / 1000000.0f);
-        else if (abs_value >= 1000.0f) snprintf(buffer, length, "%.3g kHz", value / 1000.0f);
-        else snprintf(buffer, length, "%.3g Hz", value);
+        osc_format_frequency(buffer, length, value);
     } else if (type == UI_MEAS_TYPE_TIME) {
-        if (abs_value >= 1.0f) snprintf(buffer, length, "%.3g s", value);
-        else if (abs_value >= 0.001f) snprintf(buffer, length, "%.3g ms", value * 1000.0f);
-        else if (abs_value >= 0.000001f) snprintf(buffer, length, "%.3g us", value * 1000000.0f);
-        else if (abs_value > 0.0f) snprintf(buffer, length, "%.3g ns", value * 1000000000.0f);
-        else snprintf(buffer, length, "0 s");
+        osc_format_time(buffer, length, value);
     } else if (type == UI_MEAS_TYPE_VOLT) {
-        if (abs_value >= 1.0f) snprintf(buffer, length, "%.3g V", value);
-        else if (abs_value >= 0.001f) snprintf(buffer, length, "%.3g mV", value * 1000.0f);
-        else if (abs_value > 0.0f) snprintf(buffer, length, "%.3g uV", value * 1000000.0f);
-        else snprintf(buffer, length, "0 V");
+        osc_format_voltage(buffer, length, value);
     } else {
-        snprintf(buffer, length, "%.3g", value);
+        osc_format_scalar(buffer, length, value);
     }
 }
 

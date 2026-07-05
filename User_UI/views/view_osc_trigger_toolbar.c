@@ -1,5 +1,6 @@
 #include "view_osc_trigger_toolbar.h"
 
+#include "common/osc_format.h"
 #include "common/ui_conf.h"
 #include "data/osc_data.h"
 #include <stdio.h>
@@ -111,20 +112,6 @@ static lv_obj_t *create_value_label(lv_obj_t *parent, int32_t x, int32_t y, int3
     return label;
 }
 
-static void format_volts(char *buf, size_t len, float value)
-{
-    float abs_v = value < 0.0f ? -value : value;
-    const char *sign = value < 0.0f ? "-" : "";
-
-    if (abs_v < 1.0f) {
-        snprintf(buf, len, "%s%.0fmV", sign, abs_v * 1000.0f);
-    } else if (abs_v < 10.0f) {
-        snprintf(buf, len, "%s%.2gV", sign, abs_v);
-    } else {
-        snprintf(buf, len, "%s%.0fV", sign, abs_v);
-    }
-}
-
 lv_obj_t *view_create_osc_toolbar_trigger(lv_obj_t *parent)
 {
     lv_obj_t *container = create_container(parent);
@@ -210,6 +197,6 @@ void view_osc_trigger_toolbar_update(lv_obj_t *container)
 
     lv_label_set_text(s_status_value, s.is_running ? "RUN" : "STOP");
     lv_obj_set_style_text_color(s_status_value, lv_color_hex(s.is_running ? UI_BTN_COLOR_RUN : UI_BTN_COLOR_STOP), 0);
-    snprintf(level_text, sizeof(level_text), "%+.3fV", s.trigger_level[trigger_ch]);
+    osc_format_voltage_signed(level_text, sizeof(level_text), s.trigger_level[trigger_ch]);
     lv_label_set_text(osc_trigger_value_level, level_text);
 }

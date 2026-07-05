@@ -1,5 +1,6 @@
 #include "view_osc_vertical_toolbar.h"
 
+#include "common/osc_format.h"
 #include "common/ui_conf.h"
 #include "common/ui_osc_meta.h"
 #include "data/osc_data.h"
@@ -137,6 +138,7 @@ void view_osc_vertical_toolbar_update(lv_obj_t *container)
     (void)container;
 
     osc_state_t s;
+    char text[32];
     osc_data_snapshot(&s);
     ui_channel_t ch = s.selected_channel;
     if (ch >= UI_CH_COUNT) ch = UI_CH_1;
@@ -150,8 +152,10 @@ void view_osc_vertical_toolbar_update(lv_obj_t *container)
         lv_obj_set_style_text_color(label, lv_color_hex(i == ch ? color : dim), 0);
     }
 
-    lv_label_set_text(osc_vertical_value_scale, "V Scale");
-    lv_label_set_text(osc_vertical_value_offset, "V Pos");
+    osc_format_voltage_with_suffix(text, sizeof(text), s.voltage_scale[ch], "/div");
+    lv_label_set_text(osc_vertical_value_scale, text);
+    osc_format_voltage_signed(text, sizeof(text), s.voltage_offset[ch]);
+    lv_label_set_text(osc_vertical_value_offset, text);
 
     osc_coupling_t coupling = s.coupling[ch];
     if (coupling >= OSC_COUPLING_COUNT) coupling = OSC_COUPLING_DC;
