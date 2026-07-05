@@ -57,6 +57,10 @@ typedef struct {
 
     float time_scale;
     float time_offset;
+    bool  display_window_enabled;
+    uint32_t display_window_start;
+    uint32_t display_window_len;
+    float display_window_time_scale;
     float voltage_scale[UI_CH_COUNT];
     float voltage_offset[UI_CH_COUNT];
     bool  waveform_enabled[UI_CH_COUNT];
@@ -66,6 +70,7 @@ typedef struct {
     ui_channel_t selected_channel;
 
     osc_coupling_t       coupling[UI_CH_COUNT];
+    bool                 probe_x10[UI_CH_COUNT];
     osc_acquire_mode_t   acquire_mode;
     osc_trigger_mode_t   trigger_mode;
     osc_trigger_source_t trigger_source;
@@ -105,6 +110,7 @@ bool            osc_data_get_waveform_enabled(ui_channel_t ch);
 bool            osc_data_get_running(void);
 osc_acq_status_t    osc_data_get_acq_status(void);
 osc_coupling_t       osc_data_get_coupling(ui_channel_t ch);
+bool                 osc_data_get_probe_x10(ui_channel_t ch);
 osc_acquire_mode_t   osc_data_get_acquire_mode(void);
 osc_trigger_mode_t   osc_data_get_trigger_mode(void);
 osc_trigger_source_t osc_data_get_trigger_source(void);
@@ -122,12 +128,15 @@ void osc_data_set_cursor_enabled(ui_channel_t ch, bool enabled);
 
 void osc_data_set_time_scale(float scale);
 void osc_data_set_time_offset(float offset);
+void osc_data_set_display_window(uint32_t start, uint32_t len, float time_scale);
+void osc_data_clear_display_window(void);
 void osc_data_set_voltage_scale(ui_channel_t ch, float scale);
 void osc_data_set_voltage_offset(ui_channel_t ch, float offset);
 void osc_data_set_waveform_enabled(ui_channel_t ch, bool enabled);
 void osc_data_set_running(bool running);
 void osc_data_set_acq_status(osc_acq_status_t status);
 void osc_data_set_coupling(ui_channel_t ch, osc_coupling_t coupling);
+void osc_data_set_probe_x10(ui_channel_t ch, bool x10);
 void osc_data_set_acquire_mode(osc_acquire_mode_t mode);
 void osc_data_set_trigger_mode(osc_trigger_mode_t mode);
 void osc_data_set_trigger_source(osc_trigger_source_t source);

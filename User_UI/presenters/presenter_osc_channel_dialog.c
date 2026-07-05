@@ -152,6 +152,7 @@ static void probe_gain_event_cb(lv_event_t *event)
                                 UI_BACKEND_CMD_OSC_SET_INPUT_RANGE,
                                 channel, 0, x10 ? 10.0f : 1.0f,
                                 x10 ? 10 : 1, x10 ? 10U : 1U);
+    osc_data_set_probe_x10(channel, x10);
     view_osc_channel_dialog_update();
 }
 

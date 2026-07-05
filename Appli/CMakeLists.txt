@@ -371,6 +371,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ad9708_test.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/dac8562_test.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fpga_axil.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fpga_fft.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fpga_spi_connectivity_test.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fpga_spi_loopback.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/stm32n6xx_hal_timebase_tim.c

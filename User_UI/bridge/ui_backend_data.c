@@ -87,6 +87,16 @@ void ui_backend_data_set_osc_time_offset(float offset)
     osc_data_set_time_offset(offset);
 }
 
+void ui_backend_data_set_osc_display_window(uint32_t start, uint32_t len, float time_scale)
+{
+    osc_data_set_display_window(start, len, time_scale);
+}
+
+void ui_backend_data_clear_osc_display_window(void)
+{
+    osc_data_clear_display_window();
+}
+
 void ui_backend_data_set_osc_voltage_scale(ui_channel_t ch, float scale)
 {
     osc_data_set_voltage_scale(ch, scale);
@@ -100,6 +110,11 @@ void ui_backend_data_set_osc_voltage_offset(ui_channel_t ch, float offset)
 void ui_backend_data_set_osc_coupling(ui_channel_t ch, osc_coupling_t coupling)
 {
     osc_data_set_coupling(ch, coupling);
+}
+
+void ui_backend_data_set_osc_probe_x10(ui_channel_t ch, bool x10)
+{
+    osc_data_set_probe_x10(ch, x10);
 }
 
 void ui_backend_data_set_osc_acquire_mode(osc_acquire_mode_t mode)

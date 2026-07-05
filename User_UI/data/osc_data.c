@@ -24,11 +24,16 @@ void osc_data_init_once(void)
     /* 套用原 init_osc_helper() 的默认值 */
     s_state.time_scale  = 1.0f;
     s_state.time_offset = 0.0f;
+    s_state.display_window_enabled = false;
+    s_state.display_window_start = 0U;
+    s_state.display_window_len = 0U;
+    s_state.display_window_time_scale = s_state.time_scale;
     for (int ch = 0; ch < UI_CH_COUNT; ch++) {
         s_state.voltage_scale[ch]  = 1.0f;
         s_state.voltage_offset[ch] = 0.0f;
         s_state.waveform_enabled[ch] = true;
         s_state.coupling[ch] = OSC_COUPLING_DC;
+        s_state.probe_x10[ch] = false;
         s_state.trigger_level[ch] = 0.0f;
     }
     s_state.selected_channel = UI_CH_1;
@@ -155,6 +160,12 @@ osc_coupling_t osc_data_get_coupling(ui_channel_t ch)
     osc_coupling_t v; UI_LOCK(); v = s_state.coupling[ch]; UI_UNLOCK(); return v;
 }
 
+bool osc_data_get_probe_x10(ui_channel_t ch)
+{
+    if (ch >= UI_CH_COUNT) return false;
+    bool v; UI_LOCK(); v = s_state.probe_x10[ch]; UI_UNLOCK(); return v;
+}
+
 osc_acquire_mode_t osc_data_get_acquire_mode(void)
 {
     osc_acquire_mode_t v; UI_LOCK(); v = s_state.acquire_mode; UI_UNLOCK(); return v;
@@ -257,8 +268,14 @@ void osc_data_set_cursor_enabled(ui_channel_t ch, bool enabled)
 void osc_data_set_time_scale(float scale)
 {
     UI_LOCK();
-    if (s_state.time_scale == scale) { UI_UNLOCK(); return; }
+    if (s_state.time_scale == scale &&
+        (!s_state.display_window_enabled || s_state.display_window_time_scale == scale))
+    {
+        UI_UNLOCK();
+        return;
+    }
     s_state.time_scale = scale;
+    s_state.display_window_time_scale = scale;
     s_group_version[OSC_GROUP_WAVE_PARAM]++;
     UI_UNLOCK();
 }
@@ -311,6 +328,29 @@ void osc_data_set_running(bool running)
     UI_UNLOCK();
 }
 
+void osc_data_set_display_window(uint32_t start, uint32_t len, float time_scale)
+{
+    UI_LOCK();
+    s_state.display_window_enabled = len > 1U;
+    s_state.display_window_start = start;
+    s_state.display_window_len = len;
+    s_state.display_window_time_scale = time_scale;
+    s_group_version[OSC_GROUP_WAVE_PARAM]++;
+    UI_UNLOCK();
+}
+
+void osc_data_clear_display_window(void)
+{
+    UI_LOCK();
+    if (!s_state.display_window_enabled) { UI_UNLOCK(); return; }
+    s_state.display_window_enabled = false;
+    s_state.display_window_start = 0U;
+    s_state.display_window_len = 0U;
+    s_state.display_window_time_scale = s_state.time_scale;
+    s_group_version[OSC_GROUP_WAVE_PARAM]++;
+    UI_UNLOCK();
+}
+
 void osc_data_set_acq_status(osc_acq_status_t status)
 {
     if (status > OSC_ACQ_STATUS_FAILED) return;
@@ -327,6 +367,17 @@ void osc_data_set_coupling(ui_channel_t ch, osc_coupling_t coupling)
     UI_LOCK();
     if (s_state.coupling[ch] == coupling) { UI_UNLOCK(); return; }
     s_state.coupling[ch] = coupling;
+    s_group_version[OSC_GROUP_TOOLBAR]++;
+    UI_UNLOCK();
+}
+
+void osc_data_set_probe_x10(ui_channel_t ch, bool x10)
+{
+    if (ch >= UI_CH_COUNT) return;
+    UI_LOCK();
+    if (s_state.probe_x10[ch] == x10) { UI_UNLOCK(); return; }
+    s_state.probe_x10[ch] = x10;
+    s_group_version[OSC_GROUP_WAVE_PARAM]++;
     s_group_version[OSC_GROUP_TOOLBAR]++;
     UI_UNLOCK();
 }

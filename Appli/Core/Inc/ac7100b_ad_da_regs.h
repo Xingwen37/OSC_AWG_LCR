@@ -18,8 +18,9 @@ extern "C" {
 
 #define AC7100B_AD_DA_BASE                         0x00200000UL
 #define AC7100B_AD_DA_ID_VALUE                     0x41444441UL
-#define AC7100B_AD_DA_VERSION_VALUE                0x00040000UL
+#define AC7100B_AD_DA_VERSION_VALUE                0x00050000UL
 #define AC7100B_AD_DA_SAMPLE_CLOCK_100M            100000000UL
+#define AC7100B_AD_DA_REG_BLOCK_SIZE               0x170UL
 
 #define AC7100B_AD_DA_REG_ID                       0x000UL
 #define AC7100B_AD_DA_REG_VERSION                  0x004UL
@@ -92,6 +93,14 @@ extern "C" {
 #define AC7100B_AD_DA_REG_SCOPE_READ_DATA_B        0x13CUL
 #define AC7100B_AD_DA_REG_SCOPE_STATS_A            0x140UL
 #define AC7100B_AD_DA_REG_SCOPE_STATS_B            0x144UL
+#define AC7100B_AD_DA_REG_FFT_CONTROL              0x150UL
+#define AC7100B_AD_DA_REG_FFT_STATUS               0x154UL
+#define AC7100B_AD_DA_REG_FFT_CONFIG               0x158UL
+#define AC7100B_AD_DA_REG_FFT_READ_ADDRESS         0x15CUL
+#define AC7100B_AD_DA_REG_FFT_READ_POWER           0x160UL
+#define AC7100B_AD_DA_REG_FFT_PEAK_BIN             0x164UL
+#define AC7100B_AD_DA_REG_FFT_PEAK_POWER           0x168UL
+#define AC7100B_AD_DA_REG_FFT_FRAME_COUNT          0x16CUL
 
 #define AC7100B_AD_DA_ADDR(offset)                 (AC7100B_AD_DA_BASE + (uint32_t)(offset))
 
@@ -159,6 +168,38 @@ extern "C" {
 #define AC7100B_SCOPE_TRIGGER_B_MODE_MINMAX        (0x1UL << 6)
 #define AC7100B_SCOPE_TRIGGER_B_MODE_AVERAGE       (0x2UL << 6)
 #define AC7100B_SCOPE_TRIGGER_B_MODE_QDEBUG        (0x3UL << 6)
+
+#define AC7100B_FFT_POINTS                         1024UL
+#define AC7100B_FFT_NFFT_LOG2_1024                 10UL
+#define AC7100B_FFT_BIN_MASK                       0x000003FFUL
+#define AC7100B_FFT_WINDOW_RECT                    0UL
+#define AC7100B_FFT_FORMAT_POWER32                 0UL
+
+#define AC7100B_FFT_CONTROL_ENABLE                 (1UL << 0)
+#define AC7100B_FFT_CONTROL_START                  (1UL << 1)
+#define AC7100B_FFT_CONTROL_CLEAR                  (1UL << 2)
+#define AC7100B_FFT_CONTROL_INPUT_SEL              (1UL << 4)
+#define AC7100B_FFT_CONTROL_VALUE(input_sel, bits) \
+  (((uint32_t)(bits)) |                            \
+   ((input_sel) ? AC7100B_FFT_CONTROL_INPUT_SEL : 0UL))
+
+#define AC7100B_FFT_STATUS_BUSY                    (1UL << 0)
+#define AC7100B_FFT_STATUS_DONE                    (1UL << 1)
+#define AC7100B_FFT_STATUS_OVERFLOW                (1UL << 2)
+#define AC7100B_FFT_STATUS_INPUT_SEL               (1UL << 4)
+
+#define AC7100B_FFT_CONFIG_NFFT_LOG2_MASK          0x000000FFUL
+#define AC7100B_FFT_CONFIG_WINDOW_MASK             0x0000FF00UL
+#define AC7100B_FFT_CONFIG_FORMAT_MASK             0x00FF0000UL
+#define AC7100B_FFT_CONFIG_NFFT_LOG2(value)        (((uint32_t)(value)) & AC7100B_FFT_CONFIG_NFFT_LOG2_MASK)
+#define AC7100B_FFT_CONFIG_WINDOW(value)           ((((uint32_t)(value)) << 8) & AC7100B_FFT_CONFIG_WINDOW_MASK)
+#define AC7100B_FFT_CONFIG_FORMAT(value)           ((((uint32_t)(value)) << 16) & AC7100B_FFT_CONFIG_FORMAT_MASK)
+#define AC7100B_FFT_CONFIG_EXPECTED                AC7100B_FFT_CONFIG_NFFT_LOG2(AC7100B_FFT_NFFT_LOG2_1024)
+
+#define AC7100B_FFT_STATUS_IS_DONE(value)          ((((uint32_t)(value)) & AC7100B_FFT_STATUS_DONE) != 0UL)
+#define AC7100B_FFT_STATUS_HAS_OVERFLOW(value)     ((((uint32_t)(value)) & AC7100B_FFT_STATUS_OVERFLOW) != 0UL)
+#define AC7100B_FFT_BIN_TO_HZ_NUM(bin, sample_hz)  ((uint64_t)((uint32_t)(bin) & AC7100B_FFT_BIN_MASK) * (uint64_t)(sample_hz))
+#define AC7100B_FFT_BIN_TO_HZ(bin, sample_hz)      (AC7100B_FFT_BIN_TO_HZ_NUM((bin), (sample_hz)) / AC7100B_FFT_POINTS)
 
 #define AC7100B_ADC_FRONTEND_AC_X10                0x00UL
 #define AC7100B_ADC_FRONTEND_AC_X1                 0x0AUL

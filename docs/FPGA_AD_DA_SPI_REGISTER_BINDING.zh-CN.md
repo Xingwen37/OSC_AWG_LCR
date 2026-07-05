@@ -13,7 +13,7 @@
   - `Appli/Core/Src/fpga_axil.c`
 - 当前寄存器组标识：
   - `ID = 0x41444441`
-  - `VERSION = 0x00040000`
+  - `VERSION = 0x00050000`
 - FPGA AD/DA 寄存器窗口：
   - AXI base：`0x00200000`
   - window size：`64 KiB`
@@ -82,6 +82,7 @@ FPGA 侧四路 SPI master 进入同一个 AXI SmartConnect，再访问同一个�
 | `ad9708_lock` | AD9708 AWG CFG/frequency/phase/control |
 | `scope_lock` | AD9288 scope trigger/capture/readout |
 | `iq_lock` | IQ window 配置和结果读取 |
+| `fft_lock` | FFT start/status/readout |
 
 ## 4. 底层 API 使用约定
 
@@ -144,6 +145,7 @@ st = fpga_axil_write32(&fpga,
 | IQ | `IQ_WINDOW_*`、`IQ_I/Q_*`、`MAG_*`、`PHASE_*` | I/Q、幅度、相位结果读取 | 窗口完成，结果随输入变化 |
 | Capture | `CAPTURE_*` | 原始快速采集兼容入口 | done/status 正常 |
 | ADC stats | `ADC_*_MINMAX`、`CLIP_COUNTS`、`SUM_*` | 幅度、clip、均值统计 | clip count 不异常 |
+| FFT | `FFT_CONTROL`、`FFT_STATUS`、`FFT_READ_*`、`FFT_PEAK_*` | 1024 点功率谱、主峰 bin/功率 | done=1，overflow=0，峰值和谱线合理 |
 
 ## 6. UI 控件绑定建议
 
@@ -153,7 +155,7 @@ st = fpga_axil_write32(&fpga,
 |---|---|---|
 | SPI bus 选择 | `fpga_axil_channel_init_bus()` | 返回 `HAL_OK` |
 | FPGA 连接状态 | 读 `ID` | `0x41444441` |
-| 寄存器版本 | 读 `VERSION` | `0x00040000` |
+| 寄存器版本 | 读 `VERSION` | `0x00050000` |
 | sample clock | 读 `SAMPLE_CLOCK_HZ` | `100000000` |
 | 通用状态 | 读 `STATUS` | 无业务 error bit |
 
@@ -314,6 +316,41 @@ AD9288 当前用于外部信号采集。理论映射关系：
 
 64-bit 结果读取建议低高各读一次，并在 UI 上标记为一次快照值。若后续 FPGA 增加结果锁存或 sequence counter，应改为“读 sequence -> 读结果 -> 再读 sequence”避免跨窗口撕裂。
 
+### 6.6 FFT 功率谱控件
+
+FFT 模块固定为 1024 点、矩形窗、32-bit 功率谱读回。输入可选 ADC A 或 ADC B，频率换算使用：
+
+```text
+bin_hz = bin * sample_clock_hz / 1024
+```
+
+| UI 控件 | 寄存器访问 | 备注 |
+|---|---|---|
+| FFT enable | `FFT_CONTROL.ENABLE` | 建议运行前置 1 |
+| 输入通道 | `FFT_CONTROL.INPUT_SEL` | `0`=ADC A，`1`=ADC B |
+| 开始单帧 | 写 `FFT_CONTROL.START` | pulse bit，采集并计算 1024 点 |
+| 清状态 | 写 `FFT_CONTROL.CLEAR` | 新一帧前建议执行 |
+| 状态显示 | 读 `FFT_STATUS` | busy、done、overflow、input_sel |
+| 固定配置 | 读 `FFT_CONFIG` | `nfft_log2=10`、`window=0`、`format=0` |
+| 主峰显示 | 读 `FFT_PEAK_BIN`、`FFT_PEAK_POWER` | 主峰包含 DC bin 0 |
+| 谱线游标 | 写 `FFT_READ_ADDRESS`，读 `FFT_READ_POWER` | bin 范围 `0..1023` |
+
+单帧 FFT 建议流程：
+
+```text
+1. 获取 fft_lock。
+2. 写 FFT_CONTROL.CLEAR。
+3. 写 FFT_CONTROL.ENABLE，并设置 INPUT_SEL。
+4. 写 FFT_CONTROL.ENABLE | INPUT_SEL | START。
+5. 轮询 FFT_STATUS，直到 DONE==1 或 timeout。
+6. 若 OVERFLOW==1，上报并允许重试。
+7. 读 FFT_PEAK_BIN / FFT_PEAK_POWER / FFT_FRAME_COUNT。
+8. 遍历 bin 0..1023：写 FFT_READ_ADDRESS，空读一次 FFT_READ_POWER，再读第二次作为该 bin 功率。
+9. 释放 fft_lock。
+```
+
+实数输入会在 `k` 和 `1024-k` 同时出现镜像谱线。UI 若显示单音频率，应把这两个 bin 视为同一个频率候选，例如 bin 10 和 bin 1014 都对应约 `10 * sample_clock_hz / 1024`。`FFT_PEAK_BIN` 默认包含 DC bin 0；输入直流偏置较大或幅度太小时，主峰可能落在 bin 0。UI 可以提供“忽略 DC”选项，在完整谱读回后从 bin 1..1023 重新找峰。
+
 ## 7. 推荐业务封装函数
 
 为了让 UI 不直接操作零散寄存器，建议在 MCU 应用层增加或整理如下封装。以下是建议接口，不要求全部已经存在。
@@ -360,6 +397,17 @@ HAL_StatusTypeDef fpga_ui_scope_single(fpga_axil_channel_t *fpga,
 
 HAL_StatusTypeDef fpga_ui_iq_read_result(fpga_axil_channel_t *fpga,
                                          /* result struct */ void *result);
+
+HAL_StatusTypeDef fpga_ui_fft_run(fpga_axil_channel_t *fpga,
+                                  uint8_t input_sel,
+                                  uint32_t timeout_ms,
+                                  uint16_t *peak_bin,
+                                  uint32_t *peak_power,
+                                  uint32_t *frame_count);
+
+HAL_StatusTypeDef fpga_ui_fft_read_power(fpga_axil_channel_t *fpga,
+                                         uint16_t bin,
+                                         uint32_t *power);
 ```
 
 UI 绑定时优先绑定这些业务函数，而不是直接绑定 `fpga_axil_write32()`。这样可以把互斥、timeout、状态轮询、错误码翻译和日志记录统一放在 MCU 侧。
@@ -371,7 +419,7 @@ UI 绑定时优先绑定这些业务函数，而不是直接绑定 `fpga_axil_wr
 ```text
 1. 初始化选定 SPI bus。
 2. 读 ID，必须等于 0x41444441。
-3. 读 VERSION，必须等于 0x00040000。
+3. 读 VERSION，必须等于 0x00050000。
 4. 读 SAMPLE_CLOCK_HZ，确认 100 MHz。
 5. 读 DAC8562_STATUS，确认 initialized=1、busy=0、error=0。
 6. UI 标记 FPGA online。
@@ -414,11 +462,29 @@ UI 绑定时优先绑定这些业务函数，而不是直接绑定 `fpga_axil_wr
 8. UI 同时显示原始波形和估算结果。
 ```
 
+### 8.5 1024 点 FFT 功率谱
+
+```text
+1. 选择 ADC A 或 ADC B，必要时先设置 ADC_FRONTEND 为 x1/x10。
+2. 写 FFT_CONTROL.CLEAR。
+3. 写 FFT_CONTROL.ENABLE，并设置 INPUT_SEL。
+4. 写 FFT_CONTROL.ENABLE | INPUT_SEL | START。
+5. poll FFT_STATUS.DONE，检查 FFT_STATUS.OVERFLOW。
+6. 读 FFT_PEAK_BIN、FFT_PEAK_POWER、FFT_FRAME_COUNT。
+7. 对 bin 0..1023 写 FFT_READ_ADDRESS。
+8. 每个地址空读一次 FFT_READ_POWER，再读第二次作为功率值。
+9. UI 按 bin_hz = bin * sample_clock_hz / 1024 标注横轴。
+10. 若用于单音频率显示，可忽略 bin 0 并合并 k/1024-k 镜像峰。
+```
+
 ## 9. 寄存器访问注意事项
 
 - 所有寄存器地址应使用 `AC7100B_AD_DA_ADDR(offset)` 和 `AC7100B_AD_DA_REG_*` 宏，不要在业务代码里散落硬编码 offset。
 - 所有版本判断应使用 `AC7100B_AD_DA_ID_VALUE` 和 `AC7100B_AD_DA_VERSION_VALUE`。
 - `CONTROL`、`AWG_CONTROL`、`SCOPE_CONTROL`、`DAC8562_CONTROL` 中的命令位多为 pulse/side-effect，不应假设写入后读回仍保持为 1。
+- `FFT_CONTROL.START` 和 `FFT_CONTROL.CLEAR` 同样是 pulse/side-effect；启动时应保留 `ENABLE` 和 `INPUT_SEL` 的目标值。
+- `FFT_READ_POWER` 是注册读回，写 `FFT_READ_ADDRESS` 后建议空读一次或延时后再取值。
+- `FFT_PEAK_BIN` 包含 DC bin；输入幅度过小或 DC 偏置较大时，bin 0 可能压过目标单音。
 - 对 busy/done 类状态轮询必须带 timeout。
 - UI 滑条类控件不要在拖动过程中无限高频写 FPGA；建议节流或在 release 时写入，实时预览场景也应限制刷新率。
 - AGC 全码扫描等长任务应独占 DAC8562 和 AD9708 资源，并阻止 UI 手动写同一外设。
@@ -426,7 +492,20 @@ UI 绑定时优先绑定这些业务函数，而不是直接绑定 `fpga_axil_wr
 
 ## 10. 当前上板验证记录
 
-截至 2026-07-04，正式 AD/DA 外设寄存器访问已完成 DMA 模式上板读写验证：
+截至 2026-07-05，FPGA `0x00050000` bitstream 已完成 JTAG smoke 和 FFT 单音验证：
+
+| 项目 | 结果 |
+|---|---|
+| ID readback | `0x41444441` |
+| VERSION readback | `0x00050000` |
+| FFT 输入 | ADC A / ADC B |
+| FFT 配置 | 1024 点，矩形窗，32-bit 功率谱 |
+| 信号源 | bin 10 单音，约 `976562.5 Hz` |
+| ADC A 主峰 | bin 1014，bin 10 镜像非零 |
+| ADC B 主峰 | bin 10，bin 1014 镜像非零 |
+| 注意事项 | 小幅度输入会被 DC bin 主导；x10 档约 1.5 Vpp 后主峰稳定出现在目标镜像 bin |
+
+2026-07-04 的 `0x00040000` 正式 AD/DA 外设寄存器访问已完成 DMA 模式上板读写验证：
 
 | 项目 | 结果 |
 |---|---|
@@ -441,7 +520,7 @@ UI 绑定时优先绑定这些业务函数，而不是直接绑定 `fpga_axil_wr
 | 典型 DMA ACK | `0x5E` |
 | 典型 HAL status | `0` |
 
-该记录说明 MCU 侧四路 SPI 到 FPGA 统一 AD/DA 寄存器窗口的基本 DMA 读写链路已经通过。后续 UI 控件绑定应在此基础上补充业务级封装、互斥和错误显示。
+该历史记录说明 MCU 侧四路 SPI 到 FPGA 统一 AD/DA 寄存器窗口的基本 DMA 读写链路已经通过。`0x00050000` 上板后，MCU 侧需要用新版头文件重新执行 ID/VERSION smoke，并补充 FFT 业务级封装、互斥和错误显示。
 
 ## 11. 后续维护规则
 
