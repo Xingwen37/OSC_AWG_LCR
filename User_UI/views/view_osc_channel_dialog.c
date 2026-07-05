@@ -298,7 +298,7 @@ void view_osc_channel_dialog_update(void)
                                     lv_color_hex(selected ? 0x10181B : 0x172126), 0);
     }
 
-    bool probe_x10 = model_osc_channel_dialog_get_probe_x10(channel);
+    bool probe_x10 = state.probe_x10[channel];
     lv_label_set_text(lv_obj_get_child(osc_channel_dialog_probe_gain_btn, 0),
                       probe_x10 ? "x10" : "x1");
     lv_obj_set_style_border_color(osc_channel_dialog_probe_gain_btn, lv_color_hex(color), 0);

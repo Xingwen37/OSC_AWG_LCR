@@ -19,6 +19,7 @@
 #define OSC_WAVE_AA_ALPHA 170U
 #define OSC_WAVE_GLOW_ALPHA 64U
 #define OSC_WAVE_GLOW_FAINT_ALPHA 26U
+#define OSC_X10_OFFSET_COMP_VOLTS (-0.140f)
 
 /* LVGL v9 splits long lv_line objects into many draw tasks. Keep the wave
  * stretched over the full plot width, but cap point count to keep draw task
@@ -196,7 +197,8 @@ static void canvas_put_blend(lv_draw_buf_t *draw_buf, int x, int y, int height,
 static float sample_to_voltage(float sample, bool probe_x10)
 {
     float full_scale = probe_x10 ? 5.12f : 0.512f;
-    return ((sample - 128.0f) * full_scale) / 128.0f;
+    float voltage = ((sample - 128.0f) * full_scale) / 128.0f;
+    return probe_x10 ? voltage + OSC_X10_OFFSET_COMP_VOLTS : voltage;
 }
 
 static float sample_to_y(float sample, int height, float voltage_scale,

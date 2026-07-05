@@ -38,6 +38,16 @@
 #define UI_FPGA_AUTO_FFT_FIRST_BIN   1U
 #define UI_FPGA_AUTO_FFT_LAST_BIN    511U
 #define UI_FPGA_AUTO_FFT_SNR_X8      8UL
+#define UI_FPGA_AUTO_VERTICAL_TARGET_DIVS 6.0f
+#define UI_FPGA_X10_OFFSET_COMP_VOLTS (-0.140f)
+#define UI_FPGA_AUTO_X1_CLIP_MIN_CODE (-128)
+#define UI_FPGA_AUTO_X1_CLIP_MAX_CODE 127
+#define UI_FPGA_AUTO_X1_TO_X10_MIN_HITS 64UL
+#define UI_FPGA_AUTO_X1_TO_X10_HIT_PER_MILLE 50UL
+#define UI_FPGA_AUTO_X1_TO_X10_MIN_RUN 12UL
+#define UI_FPGA_AUTO_X1_FULL_SCALE_VOLTS 0.512f
+#define UI_FPGA_AUTO_X10_TO_X1_TRY_MAX_CODE 132
+
 enum {
     UI_FPGA_ERR_NONE = 0,
     UI_FPGA_ERR_INIT_BUS = 0x1001,
@@ -111,6 +121,11 @@ static const float s_auto_time_scales[] = {
     0.00002f, 0.00005f, 0.0001f, 0.0002f,
     0.0005f, 0.001f, 0.002f, 0.005f,
     0.01f, 0.02f
+};
+
+static const float s_auto_voltage_scales[] = {
+    0.01f, 0.02f, 0.05f, 0.1f, 0.2f,
+    0.5f, 1.0f, 2.0f, 5.0f
 };
 
 static void sleep_ticks(ULONG ticks)
@@ -373,11 +388,31 @@ static float osc_input_full_scale_volts(ui_channel_t ch)
     return s_backend.osc_x1_range[ch] ? 0.512f : 5.12f;
 }
 
-static int32_t trigger_voltage_to_code(ui_channel_t ch, float voltage)
+static float osc_input_offset_comp_volts(ui_channel_t ch)
+{
+    if (ch >= UI_CH_COUNT || s_backend.osc_x1_range[ch])
+    {
+        return 0.0f;
+    }
+    return UI_FPGA_X10_OFFSET_COMP_VOLTS;
+}
+
+static float input_code_to_voltage(ui_channel_t ch, int32_t code)
 {
     float full_scale = osc_input_full_scale_volts(ch);
-    float code = voltage * (128.0f / full_scale);
+    return ((float)code * full_scale) / 128.0f + osc_input_offset_comp_volts(ch);
+}
+
+static int32_t input_voltage_to_code(ui_channel_t ch, float voltage)
+{
+    float full_scale = osc_input_full_scale_volts(ch);
+    float code = (voltage - osc_input_offset_comp_volts(ch)) * (128.0f / full_scale);
     return clamp_adc_code(code);
+}
+
+static int32_t trigger_voltage_to_code(ui_channel_t ch, float voltage)
+{
+    return input_voltage_to_code(ch, voltage);
 }
 
 static uint32_t build_trigger_cfg(void)
@@ -720,6 +755,385 @@ static float clamp_auto_time_scale(float time_scale)
     return time_scale;
 }
 
+static float clamp_float_local(float value, float min_value, float max_value)
+{
+    if (value < min_value) return min_value;
+    if (value > max_value) return max_value;
+    return value;
+}
+
+static float choose_auto_voltage_scale(float vpp_volts)
+{
+    float target = vpp_volts / UI_FPGA_AUTO_VERTICAL_TARGET_DIVS;
+    uint32_t count = sizeof(s_auto_voltage_scales) / sizeof(s_auto_voltage_scales[0]);
+
+    if (target <= s_auto_voltage_scales[0]) return s_auto_voltage_scales[0];
+    for (uint32_t i = 0U; i < count; i++)
+    {
+        if (s_auto_voltage_scales[i] >= target)
+        {
+            return s_auto_voltage_scales[i];
+        }
+    }
+    return s_auto_voltage_scales[count - 1U];
+}
+
+static void auto_channel_stats(ui_channel_t ch, int32_t *min_code, int32_t *max_code)
+{
+    if (ch == UI_CH_2)
+    {
+        *min_code = g_ui_fpga_backend_last_b_min;
+        *max_code = g_ui_fpga_backend_last_b_max;
+    }
+    else
+    {
+        *min_code = g_ui_fpga_backend_last_a_min;
+        *max_code = g_ui_fpga_backend_last_a_max;
+    }
+}
+
+static bool auto_waveform_has_saturation(ui_channel_t ch)
+{
+    const uint8_t *data = NULL;
+    uint32_t len = 0U;
+    uint32_t low_hit_count = 0U;
+    uint32_t high_hit_count = 0U;
+    uint32_t low_run = 0U;
+    uint32_t high_run = 0U;
+    uint32_t max_low_run = 0U;
+    uint32_t max_high_run = 0U;
+    uint32_t required_hits;
+
+    osc_data_waveform_acquire(ch, &data, &len);
+    if (data == NULL || len == 0U)
+    {
+        return false;
+    }
+
+    required_hits = (len * UI_FPGA_AUTO_X1_TO_X10_HIT_PER_MILLE + 999UL) / 1000UL;
+    if (required_hits < UI_FPGA_AUTO_X1_TO_X10_MIN_HITS)
+    {
+        required_hits = UI_FPGA_AUTO_X1_TO_X10_MIN_HITS;
+    }
+
+    for (uint32_t i = 0U; i < len; i++)
+    {
+        int32_t code = (int32_t)data[i] - 128;
+        if (code <= UI_FPGA_AUTO_X1_CLIP_MIN_CODE)
+        {
+            low_hit_count++;
+            low_run++;
+            high_run = 0U;
+            if (low_run > max_low_run) max_low_run = low_run;
+        }
+        else if (code >= UI_FPGA_AUTO_X1_CLIP_MAX_CODE)
+        {
+            high_hit_count++;
+            high_run++;
+            low_run = 0U;
+            if (high_run > max_high_run) max_high_run = high_run;
+        }
+        else
+        {
+            low_run = 0U;
+            high_run = 0U;
+        }
+    }
+
+    return (low_hit_count >= required_hits && max_low_run >= UI_FPGA_AUTO_X1_TO_X10_MIN_RUN) ||
+           (high_hit_count >= required_hits && max_high_run >= UI_FPGA_AUTO_X1_TO_X10_MIN_RUN);
+}
+
+static bool auto_should_switch_range(ui_channel_t ch)
+{
+    int32_t min_code;
+    int32_t max_code;
+    uint32_t vpp_code;
+    float predict_min_code;
+    float predict_max_code;
+
+    auto_channel_stats(ch, &min_code, &max_code);
+    vpp_code = max_code > min_code ? (uint32_t)(max_code - min_code) : 0U;
+    if (vpp_code < UI_FPGA_AUTO_MIN_VPP_CODE)
+    {
+        return false;
+    }
+
+    if (s_backend.osc_x1_range[ch])
+    {
+        return auto_waveform_has_saturation(ch);
+    }
+
+    predict_min_code = input_code_to_voltage(ch, min_code) *
+                       (128.0f / UI_FPGA_AUTO_X1_FULL_SCALE_VOLTS);
+    predict_max_code = input_code_to_voltage(ch, max_code) *
+                       (128.0f / UI_FPGA_AUTO_X1_FULL_SCALE_VOLTS);
+
+    return predict_min_code >= -UI_FPGA_AUTO_X10_TO_X1_TRY_MAX_CODE &&
+           predict_max_code <= UI_FPGA_AUTO_X10_TO_X1_TRY_MAX_CODE;
+}
+
+static bool auto_apply_input_ranges(uint32_t *x10_to_x1_mask)
+{
+    bool changed = false;
+
+    if (x10_to_x1_mask != NULL)
+    {
+        *x10_to_x1_mask = 0U;
+    }
+
+    for (uint32_t ch = 0U; ch < UI_CH_COUNT; ch++)
+    {
+        ui_channel_t channel = (ui_channel_t)ch;
+        if (!osc_data_get_ch_enabled(channel))
+        {
+            continue;
+        }
+        if (!auto_should_switch_range(channel))
+        {
+            continue;
+        }
+
+        bool was_x1 = s_backend.osc_x1_range[channel];
+        s_backend.osc_x1_range[channel] = !s_backend.osc_x1_range[channel];
+        if (!was_x1 && s_backend.osc_x1_range[channel] && x10_to_x1_mask != NULL)
+        {
+            *x10_to_x1_mask |= (1UL << ch);
+        }
+        ui_backend_data_set_osc_probe_x10(channel, !s_backend.osc_x1_range[channel]);
+        changed = true;
+    }
+
+    return changed;
+}
+
+static bool auto_revert_clipped_x1_ranges(uint32_t x10_to_x1_mask)
+{
+    bool changed = false;
+
+    for (uint32_t ch = 0U; ch < UI_CH_COUNT; ch++)
+    {
+        ui_channel_t channel = (ui_channel_t)ch;
+        if ((x10_to_x1_mask & (1UL << ch)) == 0U)
+        {
+            continue;
+        }
+        if (!s_backend.osc_x1_range[channel] || !auto_waveform_has_saturation(channel))
+        {
+            continue;
+        }
+
+        s_backend.osc_x1_range[channel] = false;
+        ui_backend_data_set_osc_probe_x10(channel, true);
+        changed = true;
+    }
+
+    return changed;
+}
+
+static void auto_apply_vertical_scale_offset(void)
+{
+    for (uint32_t ch = 0U; ch < UI_CH_COUNT; ch++)
+    {
+        ui_channel_t channel = (ui_channel_t)ch;
+        int32_t min_code;
+        int32_t max_code;
+        uint32_t vpp_code;
+        float min_volts;
+        float max_volts;
+        float center_volts;
+        float vpp_volts;
+        float voltage_scale;
+        float voltage_offset;
+
+        if (!osc_data_get_ch_enabled(channel))
+        {
+            continue;
+        }
+
+        auto_channel_stats(channel, &min_code, &max_code);
+        vpp_code = max_code > min_code ? (uint32_t)(max_code - min_code) : 0U;
+        if (vpp_code < UI_FPGA_AUTO_MIN_VPP_CODE)
+        {
+            continue;
+        }
+
+        min_volts = input_code_to_voltage(channel, min_code);
+        max_volts = input_code_to_voltage(channel, max_code);
+        center_volts = (min_volts + max_volts) * 0.5f;
+        vpp_volts = max_volts - min_volts;
+        if (vpp_volts < 0.0f)
+        {
+            vpp_volts = -vpp_volts;
+        }
+
+        voltage_scale = choose_auto_voltage_scale(vpp_volts);
+        voltage_offset = clamp_float_local(-center_volts,
+                                           -5.0f * voltage_scale,
+                                           5.0f * voltage_scale);
+        ui_backend_data_set_osc_voltage_scale(channel, voltage_scale);
+        ui_backend_data_set_osc_voltage_offset(channel, voltage_offset);
+    }
+}
+
+static uint32_t auto_channel_vpp_code(ui_channel_t ch)
+{
+    int32_t min_code;
+    int32_t max_code;
+
+    auto_channel_stats(ch, &min_code, &max_code);
+    return max_code > min_code ? (uint32_t)(max_code - min_code) : 0U;
+}
+
+static bool auto_select_trigger_channel(ui_channel_t preferred, ui_channel_t *selected)
+{
+    if (selected == NULL)
+    {
+        return false;
+    }
+
+    if (preferred < UI_CH_COUNT &&
+        osc_data_get_ch_enabled(preferred) &&
+        auto_channel_vpp_code(preferred) >= UI_FPGA_AUTO_MIN_VPP_CODE)
+    {
+        *selected = preferred;
+        return true;
+    }
+
+    for (uint32_t ch = 0U; ch < UI_CH_COUNT; ch++)
+    {
+        ui_channel_t candidate = (ui_channel_t)ch;
+        if (candidate == preferred)
+        {
+            continue;
+        }
+        if (osc_data_get_ch_enabled(candidate) &&
+            auto_channel_vpp_code(candidate) >= UI_FPGA_AUTO_MIN_VPP_CODE)
+        {
+            *selected = candidate;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static uint8_t histogram_percentile(const uint32_t hist[256], uint32_t len, uint32_t percentile)
+{
+    uint32_t target = (len * percentile) / 100U;
+    uint32_t accum = 0U;
+
+    if (target >= len)
+    {
+        target = len > 0U ? len - 1U : 0U;
+    }
+
+    for (uint32_t i = 0U; i < 256U; i++)
+    {
+        accum += hist[i];
+        if (accum > target)
+        {
+            return (uint8_t)i;
+        }
+    }
+
+    return 255U;
+}
+
+static bool auto_trigger_level_from_waveform(ui_channel_t ch, float *level)
+{
+    const uint8_t *data = NULL;
+    uint32_t len = 0U;
+    uint32_t hist[256] = {0U};
+    uint8_t low_sample;
+    uint8_t high_sample;
+    int32_t low_code;
+    int32_t high_code;
+    float low_volts;
+    float high_volts;
+
+    if (level == NULL)
+    {
+        return false;
+    }
+
+    osc_data_waveform_acquire(ch, &data, &len);
+    if (data == NULL || len == 0U)
+    {
+        return false;
+    }
+
+    for (uint32_t i = 0U; i < len; i++)
+    {
+        hist[data[i]]++;
+    }
+
+    low_sample = histogram_percentile(hist, len, 5U);
+    high_sample = histogram_percentile(hist, len, 95U);
+    if ((uint32_t)high_sample <= (uint32_t)low_sample + UI_FPGA_AUTO_MIN_VPP_CODE)
+    {
+        return false;
+    }
+
+    low_code = (int32_t)low_sample - 128;
+    high_code = (int32_t)high_sample - 128;
+    low_volts = input_code_to_voltage(ch, low_code);
+    high_volts = input_code_to_voltage(ch, high_code);
+    *level = (low_volts + high_volts) * 0.5f;
+    return true;
+}
+
+static HAL_StatusTypeDef write_trigger_level(ui_channel_t ch, float level)
+{
+    int32_t code;
+    uint32_t reg;
+
+    if (ch >= UI_CH_COUNT)
+    {
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+        return HAL_ERROR;
+    }
+
+    code = trigger_voltage_to_code(ch, level);
+    reg = ch == UI_CH_2 ? AC7100B_AD_DA_REG_SCOPE_B_TRIGGER_LEVEL :
+                          AC7100B_AD_DA_REG_SCOPE_A_TRIGGER_LEVEL;
+    if (write32(&s_backend.osc_ch, reg, (uint32_t)code) != HAL_OK)
+    {
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_SPI;
+        return HAL_ERROR;
+    }
+    return HAL_OK;
+}
+
+static HAL_StatusTypeDef auto_apply_trigger(ui_channel_t preferred)
+{
+    ui_channel_t trigger_ch;
+    float level;
+
+    if (!auto_select_trigger_channel(preferred, &trigger_ch) ||
+        !auto_trigger_level_from_waveform(trigger_ch, &level))
+    {
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_AUTO_NO_PERIOD;
+        return HAL_ERROR;
+    }
+
+    s_backend.osc_trigger_source = trigger_ch == UI_CH_2 ?
+                                   OSC_TRIGGER_SOURCE_CH2 :
+                                   OSC_TRIGGER_SOURCE_CH1;
+    s_backend.osc_trigger_slope = OSC_TRIGGER_SLOPE_RISING;
+
+    ui_backend_data_set_osc_trigger_mode(OSC_TRIGGER_MODE_AUTO);
+    ui_backend_data_set_osc_trigger_source(s_backend.osc_trigger_source);
+    ui_backend_data_set_osc_trigger_slope(s_backend.osc_trigger_slope);
+    ui_backend_data_set_osc_trigger_level(trigger_ch, level);
+
+    if (write_trigger_cfg() != HAL_OK)
+    {
+        return HAL_ERROR;
+    }
+    return write_trigger_level(trigger_ch, level);
+}
+
 static uint32_t centered_display_start(uint32_t capture_depth, uint32_t display_points)
 {
     if (display_points >= capture_depth) return 0UL;
@@ -897,6 +1311,7 @@ static HAL_StatusTypeDef run_scope_auto_timebase(ui_channel_t requested_channel)
     uint32_t vpp_b;
     HAL_StatusTypeDef st;
     bool estimated = false;
+    uint32_t x10_to_x1_mask = 0U;
 
     if (s_backend.osc_run_enabled)
     {
@@ -919,6 +1334,44 @@ static HAL_StatusTypeDef run_scope_auto_timebase(ui_channel_t requested_channel)
         ui_backend_data_set_osc_running(false);
         ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_FAILED);
         return st;
+    }
+
+    if (auto_apply_input_ranges(&x10_to_x1_mask))
+    {
+        if (write_adc_frontend() != HAL_OK)
+        {
+            ui_backend_data_set_osc_running(false);
+            ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_FAILED);
+            return HAL_ERROR;
+        }
+        st = run_scope_capture(true, UI_FPGA_SCOPE_TIMEOUT_MS,
+                               UI_FPGA_SCOPE_CAPTURE_DEPTH,
+                               UI_FPGA_SCOPE_DISPLAY_POINTS);
+        if (st != HAL_OK)
+        {
+            ui_backend_data_set_osc_running(false);
+            ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_FAILED);
+            return st;
+        }
+
+        if (auto_revert_clipped_x1_ranges(x10_to_x1_mask))
+        {
+            if (write_adc_frontend() != HAL_OK)
+            {
+                ui_backend_data_set_osc_running(false);
+                ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_FAILED);
+                return HAL_ERROR;
+            }
+            st = run_scope_capture(true, UI_FPGA_SCOPE_TIMEOUT_MS,
+                                   UI_FPGA_SCOPE_CAPTURE_DEPTH,
+                                   UI_FPGA_SCOPE_DISPLAY_POINTS);
+            if (st != HAL_OK)
+            {
+                ui_backend_data_set_osc_running(false);
+                ui_backend_data_set_osc_acq_status(OSC_ACQ_STATUS_FAILED);
+                return st;
+            }
+        }
     }
 
     vpp_a = g_ui_fpga_backend_last_a_max > g_ui_fpga_backend_last_a_min ?
@@ -969,8 +1422,21 @@ static HAL_StatusTypeDef run_scope_auto_timebase(ui_channel_t requested_channel)
         set_center_display_window(UI_FPGA_SCOPE_CAPTURE_DEPTH,
                                   UI_FPGA_SCOPE_DISPLAY_POINTS,
                                   actual_time_scale);
+        auto_apply_vertical_scale_offset();
+        st = auto_apply_trigger(ch);
+        if (st == HAL_OK)
+        {
+            st = run_scope_capture(false, UI_FPGA_SCOPE_TIMEOUT_MS,
+                                   UI_FPGA_SCOPE_CAPTURE_DEPTH,
+                                   UI_FPGA_SCOPE_DISPLAY_POINTS);
+        }
+        if (st == HAL_OK)
+        {
+            ui_backend_data_set_osc_display_window(0U,
+                                                   UI_FPGA_SCOPE_DISPLAY_POINTS,
+                                                   actual_time_scale);
+        }
     }
-    (void)write_trigger_cfg();
     ui_backend_data_set_osc_running(false);
     ui_backend_data_set_osc_acq_status(st == HAL_OK ?
                                        OSC_ACQ_STATUS_READY :
