@@ -4,6 +4,7 @@
 #include "../common/ui_osc_meta.h"
 #include "../presenters/presenter_osc_wave_display.h"
 #include "data/osc_data.h"
+#include "data/osc_measure_calc.h"
 #include "data/osc_wave_source.h"
 #include "core/ui_module.h"
 #include "../models/model_osc_wave_display.h"
@@ -75,25 +76,26 @@ bool view_osc_wave_display_results_visible(void)
 
 static void format_measure_value(char *buffer, size_t length, ui_meas_type_t type, float value)
 {
-    const char *unit = "";
-    switch (type) {
-    case UI_MEAS_TYPE_FREQ: unit = "Hz"; break;
-    case UI_MEAS_TYPE_TIME: unit = "s"; break;
-    case UI_MEAS_TYPE_PCT:  unit = "%"; break;
-    case UI_MEAS_TYPE_VOLT:
-    default:                unit = "V"; break;
-    }
-
     float abs_value = value < 0.0f ? -value : value;
     if (type == UI_MEAS_TYPE_PCT) {
-        snprintf(buffer, length, "%.1f%s", value, unit);
-    } else if (abs_value >= 1000.0f) {
-        snprintf(buffer, length, "%.2f k%s", value / 1000.0f, unit);
-    } else if (abs_value > 0.0f && abs_value < 1.0f &&
-               (type == UI_MEAS_TYPE_VOLT || type == UI_MEAS_TYPE_TIME)) {
-        snprintf(buffer, length, "%.2f m%s", value * 1000.0f, unit);
+        snprintf(buffer, length, "%.1f%%", value);
+    } else if (type == UI_MEAS_TYPE_FREQ) {
+        if (abs_value >= 1000000.0f) snprintf(buffer, length, "%.3g MHz", value / 1000000.0f);
+        else if (abs_value >= 1000.0f) snprintf(buffer, length, "%.3g kHz", value / 1000.0f);
+        else snprintf(buffer, length, "%.3g Hz", value);
+    } else if (type == UI_MEAS_TYPE_TIME) {
+        if (abs_value >= 1.0f) snprintf(buffer, length, "%.3g s", value);
+        else if (abs_value >= 0.001f) snprintf(buffer, length, "%.3g ms", value * 1000.0f);
+        else if (abs_value >= 0.000001f) snprintf(buffer, length, "%.3g us", value * 1000000.0f);
+        else if (abs_value > 0.0f) snprintf(buffer, length, "%.3g ns", value * 1000000000.0f);
+        else snprintf(buffer, length, "0 s");
+    } else if (type == UI_MEAS_TYPE_VOLT) {
+        if (abs_value >= 1.0f) snprintf(buffer, length, "%.3g V", value);
+        else if (abs_value >= 0.001f) snprintf(buffer, length, "%.3g mV", value * 1000.0f);
+        else if (abs_value > 0.0f) snprintf(buffer, length, "%.3g uV", value * 1000000.0f);
+        else snprintf(buffer, length, "0 V");
     } else {
-        snprintf(buffer, length, "%.3g %s", value, unit);
+        snprintf(buffer, length, "%.3g", value);
     }
 }
 
@@ -491,6 +493,7 @@ void view_osc_wave_display_update(void)
     if (!osc_wave_area) return;
 
     view_osc_wave_display_update_perf_label();
+    osc_measure_calc_update_if_needed();
 
     static uint32_t s_last_param_v  = 0;
     static uint32_t s_last_sel_v    = 0;
