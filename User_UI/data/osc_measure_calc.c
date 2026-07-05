@@ -1,12 +1,10 @@
 #include "data/osc_measure_calc.h"
 
+#include "common/osc_voltage_map.h"
 #include "data/osc_data.h"
 #include <stdbool.h>
 #include <stdint.h>
 
-#define OSC_MEASURE_X1_FULL_SCALE_VOLTS  0.512f
-#define OSC_MEASURE_X10_FULL_SCALE_VOLTS 5.12f
-#define OSC_MEASURE_X10_OFFSET_VOLTS     (-0.140f)
 #define OSC_MEASURE_DISPLAY_POINTS       512.0f
 #define OSC_MEASURE_GRID_DIVS            10.0f
 #define OSC_MEASURE_MIN_VPP_CODE         8U
@@ -33,14 +31,11 @@ typedef struct {
 
 static osc_measure_cache_t s_cache;
 static bool s_cache_valid = false;
+volatile float g_osc_measure_debug_value[UI_CH_COUNT][OSC_MEAS_BTN_COUNT];
 
-static float sample_to_voltage(uint8_t sample, bool probe_x10)
+static float channel_sample_to_voltage(ui_channel_t ch, uint8_t sample, bool probe_x10)
 {
-    float code = (float)((int32_t)sample - 128);
-    float full_scale = probe_x10 ? OSC_MEASURE_X10_FULL_SCALE_VOLTS :
-                                   OSC_MEASURE_X1_FULL_SCALE_VOLTS;
-    float voltage = code * full_scale / 128.0f;
-    return probe_x10 ? voltage + OSC_MEASURE_X10_OFFSET_VOLTS : voltage;
+    return osc_voltage_code_to_volts(ch, (int32_t)sample - 128, probe_x10);
 }
 
 static bool cache_matches(const osc_state_t *state, uint32_t wave_version)
@@ -71,7 +66,7 @@ static void update_cache(const osc_state_t *state, uint32_t wave_version)
     s_cache_valid = true;
 }
 
-static bool calc_stats(const uint8_t *data, uint32_t len, bool probe_x10,
+static bool calc_stats(ui_channel_t ch, const uint8_t *data, uint32_t len, bool probe_x10,
                        osc_measure_stats_t *stats)
 {
     uint8_t min_sample = 255U;
@@ -84,11 +79,11 @@ static bool calc_stats(const uint8_t *data, uint32_t len, bool probe_x10,
         uint8_t sample = data[i];
         if (sample < min_sample) min_sample = sample;
         if (sample > max_sample) max_sample = sample;
-        sum += sample_to_voltage(sample, probe_x10);
+        sum += channel_sample_to_voltage(ch, sample, probe_x10);
     }
 
-    stats->min_v = sample_to_voltage(min_sample, probe_x10);
-    stats->max_v = sample_to_voltage(max_sample, probe_x10);
+    stats->min_v = channel_sample_to_voltage(ch, min_sample, probe_x10);
+    stats->max_v = channel_sample_to_voltage(ch, max_sample, probe_x10);
     stats->avg_v = sum / (float)len;
     stats->vpp_v = stats->max_v - stats->min_v;
     if (stats->vpp_v < 0.0f) stats->vpp_v = -stats->vpp_v;
@@ -113,7 +108,7 @@ static bool crossing_time(float y0, float y1, float threshold,
     return true;
 }
 
-static bool calc_frequency(const uint8_t *data, uint32_t len, bool probe_x10,
+static bool calc_frequency(ui_channel_t ch, const uint8_t *data, uint32_t len, bool probe_x10,
                            const osc_measure_stats_t *stats, float dt, float *freq)
 {
     float prev_cross = 0.0f;
@@ -128,8 +123,8 @@ static bool calc_frequency(const uint8_t *data, uint32_t len, bool probe_x10,
     }
 
     for (uint32_t i = 0U; i + 1U < len; i++) {
-        float y0 = sample_to_voltage(data[i], probe_x10);
-        float y1 = sample_to_voltage(data[i + 1U], probe_x10);
+        float y0 = channel_sample_to_voltage(ch, data[i], probe_x10);
+        float y1 = channel_sample_to_voltage(ch, data[i + 1U], probe_x10);
         if (y0 < stats->threshold_mid && y1 >= stats->threshold_mid) {
             float cross;
             if (!crossing_time(y0, y1, stats->threshold_mid, i, dt, &cross)) continue;
@@ -150,7 +145,7 @@ static bool calc_frequency(const uint8_t *data, uint32_t len, bool probe_x10,
     return true;
 }
 
-static bool calc_edge_time(const uint8_t *data, uint32_t len, bool probe_x10,
+static bool calc_edge_time(ui_channel_t ch, const uint8_t *data, uint32_t len, bool probe_x10,
                            const osc_measure_stats_t *stats, float dt,
                            bool rising, float *edge_time)
 {
@@ -171,8 +166,8 @@ static bool calc_edge_time(const uint8_t *data, uint32_t len, bool probe_x10,
     end_threshold = rising ? stats->threshold_high : stats->threshold_low;
 
     for (uint32_t i = 0U; i + 1U < len; i++) {
-        float y0 = sample_to_voltage(data[i], probe_x10);
-        float y1 = sample_to_voltage(data[i + 1U], probe_x10);
+        float y0 = channel_sample_to_voltage(ch, data[i], probe_x10);
+        float y1 = channel_sample_to_voltage(ch, data[i + 1U], probe_x10);
         if (rising) {
             if (!have_start && y0 < start_threshold && y1 >= start_threshold) {
                 have_start = crossing_time(y0, y1, start_threshold, i, dt, &start_time);
@@ -205,7 +200,7 @@ static bool calc_edge_time(const uint8_t *data, uint32_t len, bool probe_x10,
     return true;
 }
 
-static bool calc_duty(const uint8_t *data, uint32_t len, bool probe_x10,
+static bool calc_duty(ui_channel_t ch, const uint8_t *data, uint32_t len, bool probe_x10,
                       const osc_measure_stats_t *stats, float *duty)
 {
     uint32_t high_count = 0U;
@@ -217,7 +212,7 @@ static bool calc_duty(const uint8_t *data, uint32_t len, bool probe_x10,
     }
 
     for (uint32_t i = 0U; i < len; i++) {
-        if (sample_to_voltage(data[i], probe_x10) >= stats->threshold_mid) {
+        if (channel_sample_to_voltage(ch, data[i], probe_x10) >= stats->threshold_mid) {
             high_count++;
         }
     }
@@ -225,9 +220,17 @@ static bool calc_duty(const uint8_t *data, uint32_t len, bool probe_x10,
     return true;
 }
 
+static void set_measure_value(ui_channel_t ch, int index, float value)
+{
+    if (ch < UI_CH_COUNT && index >= 0 && index < OSC_MEAS_BTN_COUNT) {
+        g_osc_measure_debug_value[ch][index] = value;
+    }
+    osc_data_set_meas_value(ch, index, value);
+}
+
 static void set_or_zero(ui_channel_t ch, int index, bool ok, float value)
 {
-    osc_data_set_meas_value(ch, index, ok ? value : 0.0f);
+    set_measure_value(ch, index, ok ? value : 0.0f);
 }
 
 static void update_channel(ui_channel_t ch, const osc_state_t *state, float dt)
@@ -241,50 +244,50 @@ static void update_channel(ui_channel_t ch, const osc_state_t *state, float dt)
     if (mask == OSC_MEAS_NONE) return;
 
     osc_data_waveform_acquire(ch, &data, &len);
-    stats_ok = calc_stats(data, len, state->probe_x10[ch], &stats);
+    stats_ok = calc_stats(ch, data, len, state->probe_x10[ch], &stats);
     if (!stats_ok) {
         for (int i = 0; i < OSC_MEAS_BTN_COUNT; i++) {
             if ((mask & OSC_MEAS_META[i].mask) != 0U) {
-                osc_data_set_meas_value(ch, i, 0.0f);
+                set_measure_value(ch, i, 0.0f);
             }
         }
         return;
     }
 
     if ((mask & OSC_MEAS_V_MIN) != 0U) {
-        osc_data_set_meas_value(ch, OSC_MEAS_BTN_V_MIN, stats.min_v);
+        set_measure_value(ch, OSC_MEAS_BTN_V_MIN, stats.min_v);
     }
     if ((mask & OSC_MEAS_V_MAX) != 0U) {
-        osc_data_set_meas_value(ch, OSC_MEAS_BTN_V_MAX, stats.max_v);
+        set_measure_value(ch, OSC_MEAS_BTN_V_MAX, stats.max_v);
     }
     if ((mask & OSC_MEAS_V_AVG) != 0U) {
-        osc_data_set_meas_value(ch, OSC_MEAS_BTN_V_AVG, stats.avg_v);
+        set_measure_value(ch, OSC_MEAS_BTN_V_AVG, stats.avg_v);
     }
     if ((mask & OSC_MEAS_V_PP) != 0U) {
-        osc_data_set_meas_value(ch, OSC_MEAS_BTN_V_PP, stats.vpp_v);
+        set_measure_value(ch, OSC_MEAS_BTN_V_PP, stats.vpp_v);
     }
     if ((mask & OSC_MEAS_FREQ) != 0U) {
         float freq = 0.0f;
         set_or_zero(ch, OSC_MEAS_BTN_FREQ,
-                    calc_frequency(data, len, state->probe_x10[ch], &stats, dt, &freq),
+                    calc_frequency(ch, data, len, state->probe_x10[ch], &stats, dt, &freq),
                     freq);
     }
     if ((mask & OSC_MEAS_UP_TIME) != 0U) {
         float rise = 0.0f;
         set_or_zero(ch, OSC_MEAS_BTN_UP_TIME,
-                    calc_edge_time(data, len, state->probe_x10[ch], &stats, dt, true, &rise),
+                    calc_edge_time(ch, data, len, state->probe_x10[ch], &stats, dt, true, &rise),
                     rise);
     }
     if ((mask & OSC_MEAS_DOWN_TIME) != 0U) {
         float fall = 0.0f;
         set_or_zero(ch, OSC_MEAS_BTN_DOWN_TIME,
-                    calc_edge_time(data, len, state->probe_x10[ch], &stats, dt, false, &fall),
+                    calc_edge_time(ch, data, len, state->probe_x10[ch], &stats, dt, false, &fall),
                     fall);
     }
     if ((mask & OSC_MEAS_DUTY) != 0U) {
         float duty = 0.0f;
         set_or_zero(ch, OSC_MEAS_BTN_DUTY,
-                    calc_duty(data, len, state->probe_x10[ch], &stats, &duty),
+                    calc_duty(ch, data, len, state->probe_x10[ch], &stats, &duty),
                     duty);
     }
 }

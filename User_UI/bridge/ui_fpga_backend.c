@@ -4,6 +4,7 @@
 #include "ad9708.h"
 #include "bridge/ui_backend_cmd.h"
 #include "bridge/ui_backend_data.h"
+#include "common/osc_voltage_map.h"
 #include "data/awg_data.h"
 #include "data/osc_data.h"
 #include "fpga_fft.h"
@@ -39,13 +40,11 @@
 #define UI_FPGA_AUTO_FFT_LAST_BIN    511U
 #define UI_FPGA_AUTO_FFT_SNR_X8      8UL
 #define UI_FPGA_AUTO_VERTICAL_TARGET_DIVS 6.0f
-#define UI_FPGA_X10_OFFSET_COMP_VOLTS (-0.140f)
 #define UI_FPGA_AUTO_X1_CLIP_MIN_CODE (-128)
 #define UI_FPGA_AUTO_X1_CLIP_MAX_CODE 127
 #define UI_FPGA_AUTO_X1_TO_X10_MIN_HITS 64UL
 #define UI_FPGA_AUTO_X1_TO_X10_HIT_PER_MILLE 50UL
 #define UI_FPGA_AUTO_X1_TO_X10_MIN_RUN 12UL
-#define UI_FPGA_AUTO_X1_FULL_SCALE_VOLTS 0.512f
 #define UI_FPGA_AUTO_X10_TO_X1_TRY_MAX_CODE 132
 
 enum {
@@ -372,42 +371,14 @@ static uint32_t trigger_edge_bits(void)
            AC7100B_SCOPE_TRIGGER_EDGE_FALLING : AC7100B_SCOPE_TRIGGER_EDGE_RISING;
 }
 
-static int32_t clamp_adc_code(float value)
-{
-    if (value < -128.0f) return -128;
-    if (value > 127.0f) return 127;
-    return (int32_t)(value >= 0.0f ? value + 0.5f : value - 0.5f);
-}
-
-static float osc_input_full_scale_volts(ui_channel_t ch)
-{
-    if (ch >= UI_CH_COUNT)
-    {
-        return 5.12f;
-    }
-    return s_backend.osc_x1_range[ch] ? 0.512f : 5.12f;
-}
-
-static float osc_input_offset_comp_volts(ui_channel_t ch)
-{
-    if (ch >= UI_CH_COUNT || s_backend.osc_x1_range[ch])
-    {
-        return 0.0f;
-    }
-    return UI_FPGA_X10_OFFSET_COMP_VOLTS;
-}
-
 static float input_code_to_voltage(ui_channel_t ch, int32_t code)
 {
-    float full_scale = osc_input_full_scale_volts(ch);
-    return ((float)code * full_scale) / 128.0f + osc_input_offset_comp_volts(ch);
+    return osc_voltage_code_to_volts(ch, code, !s_backend.osc_x1_range[ch]);
 }
 
 static int32_t input_voltage_to_code(ui_channel_t ch, float voltage)
 {
-    float full_scale = osc_input_full_scale_volts(ch);
-    float code = (voltage - osc_input_offset_comp_volts(ch)) * (128.0f / full_scale);
-    return clamp_adc_code(code);
+    return osc_voltage_volts_to_code(ch, voltage, !s_backend.osc_x1_range[ch]);
 }
 
 static int32_t trigger_voltage_to_code(ui_channel_t ch, float voltage)
@@ -865,9 +836,9 @@ static bool auto_should_switch_range(ui_channel_t ch)
     }
 
     predict_min_code = input_code_to_voltage(ch, min_code) *
-                       (128.0f / UI_FPGA_AUTO_X1_FULL_SCALE_VOLTS);
+                       (128.0f / OSC_VOLTAGE_X1_FULL_SCALE_VOLTS);
     predict_max_code = input_code_to_voltage(ch, max_code) *
-                       (128.0f / UI_FPGA_AUTO_X1_FULL_SCALE_VOLTS);
+                       (128.0f / OSC_VOLTAGE_X1_FULL_SCALE_VOLTS);
 
     return predict_min_code >= -UI_FPGA_AUTO_X10_TO_X1_TRY_MAX_CODE &&
            predict_max_code <= UI_FPGA_AUTO_X10_TO_X1_TRY_MAX_CODE;

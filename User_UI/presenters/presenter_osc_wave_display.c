@@ -1,6 +1,7 @@
 #include "presenter_osc_wave_display.h"
 #include "../models/model_osc_wave_display.h"
 #include "../views/view_osc_wave_display.h"
+#include "common/osc_voltage_map.h"
 #include "data/osc_data.h"
 #include "common/ui_geom.h"
 #include "common/ui_conf.h"
@@ -19,7 +20,6 @@
 #define OSC_WAVE_AA_ALPHA 170U
 #define OSC_WAVE_GLOW_ALPHA 64U
 #define OSC_WAVE_GLOW_FAINT_ALPHA 26U
-#define OSC_X10_OFFSET_COMP_VOLTS (-0.140f)
 
 /* LVGL v9 splits long lv_line objects into many draw tasks. Keep the wave
  * stretched over the full plot width, but cap point count to keep draw task
@@ -194,18 +194,16 @@ static void canvas_put_blend(lv_draw_buf_t *draw_buf, int x, int y, int height,
     *px = blend_rgb565(*px, color, alpha);
 }
 
-static float sample_to_voltage(float sample, bool probe_x10)
+static float sample_to_voltage(ui_channel_t ch, float sample, bool probe_x10)
 {
-    float full_scale = probe_x10 ? 5.12f : 0.512f;
-    float voltage = ((sample - 128.0f) * full_scale) / 128.0f;
-    return probe_x10 ? voltage + OSC_X10_OFFSET_COMP_VOLTS : voltage;
+    return osc_voltage_code_to_volts(ch, (int32_t)(sample - 128.0f), probe_x10);
 }
 
-static float sample_to_y(float sample, int height, float voltage_scale,
+static float sample_to_y(ui_channel_t ch, float sample, int height, float voltage_scale,
                          float voltage_offset, bool probe_x10)
 {
     float v_per_div = voltage_scale == 0.0f ? 1.0f : voltage_scale;
-    float voltage = sample_to_voltage(sample, probe_x10);
+    float voltage = sample_to_voltage(ch, sample, probe_x10);
     float y = (float)height * 0.5f -
               ((voltage + voltage_offset) / v_per_div) * ((float)height / 10.0f);
     return clamp_float(y, 0.0f, (float)(height - 1));
@@ -371,11 +369,12 @@ static void draw_aa_segment(lv_draw_buf_t *draw_buf, float x0, float y0, float x
     }
 }
 
-static void draw_wave_channel_interpolated(lv_draw_buf_t *draw_buf, const uint8_t *data, uint32_t len,
+static void draw_wave_channel_interpolated(ui_channel_t ch, lv_draw_buf_t *draw_buf,
+                                           const uint8_t *data, uint32_t len,
                                            int width, int height, float voltage_scale,
                                            float voltage_offset, bool probe_x10, uint16_t color)
 {
-    float prev_y = sample_to_y(sample_wave_display_smooth(data, len, 0.0f),
+    float prev_y = sample_to_y(ch, sample_wave_display_smooth(data, len, 0.0f),
                                height, voltage_scale, voltage_offset, probe_x10);
     draw_soft_point(draw_buf, 0, prev_y, height, color);
 
@@ -384,7 +383,7 @@ static void draw_wave_channel_interpolated(lv_draw_buf_t *draw_buf, const uint8_
         int idx = (int)pos;
         if (idx >= (int)len - 1) idx = (int)len - 2;
         float sample = sample_wave_display_smooth(data, len, pos);
-        float y = sample_to_y(sample, height, voltage_scale, voltage_offset, probe_x10);
+        float y = sample_to_y(ch, sample, height, voltage_scale, voltage_offset, probe_x10);
         float d_sample = (float)data[idx + 1] - (float)data[idx];
         if (d_sample < 0.0f) d_sample = -d_sample;
 
@@ -398,7 +397,8 @@ static void draw_wave_channel_interpolated(lv_draw_buf_t *draw_buf, const uint8_
     }
 }
 
-static void draw_wave_channel_step(lv_draw_buf_t *draw_buf, const uint8_t *data, uint32_t len,
+static void draw_wave_channel_step(ui_channel_t ch, lv_draw_buf_t *draw_buf,
+                                   const uint8_t *data, uint32_t len,
                                    int width, int height, float voltage_scale,
                                    float voltage_offset, bool probe_x10, uint16_t color)
 {
@@ -437,7 +437,7 @@ static void draw_wave_channel_step(lv_draw_buf_t *draw_buf, const uint8_t *data,
     float low_threshold = low + span * 0.42f;
     float high_threshold = low + span * 0.58f;
     bool state_high = (float)data[0] >= mid;
-    float prev_y = sample_to_y(state_high ? high : low, height, voltage_scale,
+    float prev_y = sample_to_y(ch, state_high ? high : low, height, voltage_scale,
                                voltage_offset, probe_x10);
     draw_soft_point(draw_buf, 0, prev_y, height, color);
 
@@ -454,7 +454,7 @@ static void draw_wave_channel_step(lv_draw_buf_t *draw_buf, const uint8_t *data,
             if (sample >= high_threshold) next_high = true;
         }
 
-        float y = sample_to_y(next_high ? high : low, height, voltage_scale,
+        float y = sample_to_y(ch, next_high ? high : low, height, voltage_scale,
                               voltage_offset, probe_x10);
         if (next_high != state_high) {
             draw_aa_segment(draw_buf, (float)(x - 1), prev_y, (float)x, prev_y, height, color);
@@ -468,7 +468,8 @@ static void draw_wave_channel_step(lv_draw_buf_t *draw_buf, const uint8_t *data,
     }
 }
 
-static void draw_wave_channel_envelope(lv_draw_buf_t *draw_buf, const uint8_t *data, uint32_t len,
+static void draw_wave_channel_envelope(ui_channel_t ch, lv_draw_buf_t *draw_buf,
+                                       const uint8_t *data, uint32_t len,
                                        int width, int height, float voltage_scale,
                                        float voltage_offset, bool probe_x10, uint16_t color)
 {
@@ -485,9 +486,9 @@ static void draw_wave_channel_envelope(lv_draw_buf_t *draw_buf, const uint8_t *d
             if (data[i] > max_sample) max_sample = data[i];
         }
 
-        float y_min = sample_to_y((float)max_sample, height, voltage_scale,
+        float y_min = sample_to_y(ch, (float)max_sample, height, voltage_scale,
                                   voltage_offset, probe_x10);
-        float y_max = sample_to_y((float)min_sample, height, voltage_scale,
+        float y_max = sample_to_y(ch, (float)min_sample, height, voltage_scale,
                                   voltage_offset, probe_x10);
         bool edge = (max_sample - min_sample) >= (uint8_t)OSC_WAVE_EDGE_SAMPLE_THRESHOLD;
         if (edge || y_max - y_min > 1.2f) {
@@ -498,7 +499,8 @@ static void draw_wave_channel_envelope(lv_draw_buf_t *draw_buf, const uint8_t *d
     }
 }
 
-static void draw_wave_channel(lv_draw_buf_t *draw_buf, const uint8_t *data, uint32_t len,
+static void draw_wave_channel(ui_channel_t ch, lv_draw_buf_t *draw_buf,
+                              const uint8_t *data, uint32_t len,
                               int width, int height, float voltage_scale,
                               float voltage_offset, bool probe_x10, uint16_t color)
 {
@@ -508,13 +510,13 @@ static void draw_wave_channel(lv_draw_buf_t *draw_buf, const uint8_t *data, uint
     }
 
     if (waveform_is_step_like(data, len)) {
-        draw_wave_channel_step(draw_buf, data, len, width, height,
+        draw_wave_channel_step(ch, draw_buf, data, len, width, height,
                                voltage_scale, voltage_offset, probe_x10, color);
     } else if (len <= (uint32_t)width) {
-        draw_wave_channel_interpolated(draw_buf, data, len, width, height,
+        draw_wave_channel_interpolated(ch, draw_buf, data, len, width, height,
                                        voltage_scale, voltage_offset, probe_x10, color);
     } else {
-        draw_wave_channel_envelope(draw_buf, data, len, width, height,
+        draw_wave_channel_envelope(ch, draw_buf, data, len, width, height,
                                    voltage_scale, voltage_offset, probe_x10, color);
     }
 }
@@ -628,7 +630,7 @@ void presenter_osc_wave_redraw(void)
         const uint8_t *data; uint32_t len;
         osc_data_waveform_acquire(ch, &data, &len);
         apply_display_window(&st, &data, &len);
-        draw_wave_channel(draw_buf, data, len, width, height,
+        draw_wave_channel((ui_channel_t)ch, draw_buf, data, len, width, height,
                           st.voltage_scale[ch], st.voltage_offset[ch],
                           st.probe_x10[ch], rgb565_from_hex(ch_hex[ch]));
     }
