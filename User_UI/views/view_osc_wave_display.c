@@ -7,6 +7,7 @@
 #include "data/osc_data.h"
 #include "data/osc_measure_calc.h"
 #include "data/osc_wave_source.h"
+#include "bridge/ui_fpga_backend.h"
 #include "core/ui_module.h"
 #include "../models/model_osc_wave_display.h"
 #include "views/view_measure_result_strip.h"
@@ -24,14 +25,6 @@ lv_obj_t * osc_cursor_layer;
 lv_obj_t * osc_cursor_line[OSC_CURSOR_COUNT][OSC_AXIS_COUNT];
 lv_obj_t * osc_cursor_label[OSC_CURSOR_COUNT][OSC_AXIS_COUNT];
 lv_obj_t * osc_cursor_hitbox[OSC_CURSOR_COUNT][OSC_AXIS_COUNT];
-
-extern volatile uint32_t g_lvgl_last_fps;
-extern volatile uint32_t g_lvgl_last_flushes_per_s;
-extern volatile uint32_t g_lvgl_last_pixels_per_s;
-extern volatile uint32_t g_awg_config_modal_update_count;
-extern volatile uint32_t g_awg_config_modal_updates_per_s;
-extern volatile uint32_t g_osc_wave_redraw_count;
-extern volatile uint32_t g_osc_wave_redraws_per_s;
 
 #define OSC_MEAS_RESULTS_H 48
 #define OSC_PLOT_H_WITH_RESULTS (OSC_WAVE_AREA_H - OSC_MEAS_RESULTS_H)
@@ -187,11 +180,10 @@ static void view_osc_wave_display_create_perf_label(lv_obj_t *parent)
     if (!parent || s_perf_label) return;
 
     s_perf_label = lv_label_create(lv_layer_top());
-    lv_label_set_text(s_perf_label, "FPS --");
+    lv_label_set_text(s_perf_label, "FPGA --");
+    lv_obj_set_size(s_perf_label, 132, 18);
     lv_obj_set_pos(s_perf_label, 6, 4);
-    lv_obj_set_size(s_perf_label, 250, 18);
-    lv_obj_set_style_bg_color(s_perf_label, lv_color_hex(0x05090B), 0);
-    lv_obj_set_style_bg_opa(s_perf_label, 190, 0);
+    lv_obj_set_style_bg_opa(s_perf_label, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_left(s_perf_label, 4, 0);
     lv_obj_set_style_pad_right(s_perf_label, 4, 0);
     lv_obj_set_style_pad_top(s_perf_label, 1, 0);
@@ -209,27 +201,17 @@ static void view_osc_wave_display_update_perf_label(void)
     if (!s_perf_label) return;
 
     static uint32_t s_last_tick;
-    static uint32_t s_last_awg_updates;
-    static uint32_t s_last_osc_redraws;
     uint32_t now = lv_tick_get();
     if (s_last_tick != 0 && now - s_last_tick < 1000U) return;
-    uint32_t elapsed = s_last_tick == 0 ? 1000U : now - s_last_tick;
     s_last_tick = now;
 
-    uint32_t awg_updates = g_awg_config_modal_update_count;
-    uint32_t osc_redraws = g_osc_wave_redraw_count;
-    uint32_t awg_per_s = ((awg_updates - s_last_awg_updates) * 1000U) / elapsed;
-    uint32_t osc_per_s = ((osc_redraws - s_last_osc_redraws) * 1000U) / elapsed;
-    s_last_awg_updates = awg_updates;
-    s_last_osc_redraws = osc_redraws;
-
-    char text[64];
-    snprintf(text, sizeof(text), "FPS %lu F %lu P %lu AWG %lu OSC %lu",
-             (unsigned long)g_lvgl_last_fps,
-             (unsigned long)g_lvgl_last_flushes_per_s,
-             (unsigned long)(g_lvgl_last_pixels_per_s / 1000U),
-             (unsigned long)awg_per_s,
-             (unsigned long)osc_per_s);
+    char text[24];
+    if (g_ui_fpga_backend_fpga_version_valid) {
+        snprintf(text, sizeof(text), "FPGA v0x%08lX",
+                 (unsigned long)g_ui_fpga_backend_fpga_version);
+    } else {
+        snprintf(text, sizeof(text), "FPGA --");
+    }
     lv_label_set_text(s_perf_label, text);
     lv_obj_move_foreground(s_perf_label);
 }

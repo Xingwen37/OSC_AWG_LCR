@@ -11,6 +11,7 @@
 
 #include "gpdma.h"
 #include "spi.h"
+#include "sys.h"
 #include <stddef.h>
 
 #define FPGA_AXIL_MAGIC0              0xA5U
@@ -25,6 +26,8 @@
 #define FPGA_AXIL_SCOPE_BLOCK_MAX_SAMPLES 128U
 #define FPGA_AXIL_SCOPE_BLOCK_RSP_OVERHEAD 12U
 #define FPGA_AXIL_RSP_MARKER          0x53U
+#define FPGA_AXIL_INTERFRAME_DELAY_US 20U
+#define FPGA_AXIL_POLL_DELAY_US       50U
 #ifndef FPGA_AXIL_USE_GPDMA
 #define FPGA_AXIL_USE_GPDMA           1U
 #endif
@@ -42,6 +45,7 @@ static uint8_t s_rx_frame[FPGA_AXIL_MAX_FRAME_LEN] GPDMA_BUFFER;
 
 volatile uint32_t g_fpga_axil_debug[6];
 volatile uint32_t g_fpga_axil_error_debug[8];
+volatile uint32_t g_fpga_axil_clock_debug[6];
 
 static uint32_t load_le32(const uint8_t *p);
 
@@ -212,6 +216,7 @@ static HAL_StatusTypeDef transfer_frame(fpga_axil_channel_t *ch,
   cs_low(ch);
   status = spi_transfer(ch->hspi, s_tx_frame, s_rx_frame, frame_len);
   cs_high(ch);
+  sys_delay_us(FPGA_AXIL_INTERFRAME_DELAY_US);
   g_fpga_axil_debug[0] = frame_len;
   g_fpga_axil_debug[1] = (uint32_t)status;
   g_fpga_axil_debug[2] = s_rx_frame[frame_len - 1U];
@@ -297,6 +302,7 @@ static int poll_response(fpga_axil_channel_t *ch, uint32_t *data)
   {
     ch->response_retries++;
     capture_error_debug(0x1001U, ch);
+    sys_delay_us(FPGA_AXIL_POLL_DELAY_US);
     return (ch->response_retries < FPGA_AXIL_RESPONSE_RETRIES) ? 0 : -1;
   }
   if ((response[0] != 0U) || (load_le32(&response[4]) != ch->pending_address))
@@ -332,6 +338,7 @@ static int poll_scope_block_response(fpga_axil_channel_t *ch,
   {
     ch->response_retries++;
     capture_error_debug(0x2001U, ch);
+    sys_delay_us(FPGA_AXIL_POLL_DELAY_US);
     return (ch->response_retries < FPGA_AXIL_RESPONSE_RETRIES) ? 0 : -1;
   }
   if ((response[0] != 0U) ||
@@ -419,9 +426,15 @@ HAL_StatusTypeDef fpga_axil_configure_spi(SPI_HandleTypeDef *hspi,
 
   hspi->Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi->Init.CLKPhase = SPI_PHASE_1EDGE;
-  hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_BYPASS;
+  hspi->Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_4;
   if (HAL_SPI_Init(hspi) == HAL_OK)
   {
+    g_fpga_axil_clock_debug[0] = HAL_RCCEx_GetPLL2CLKFreq();
+    g_fpga_axil_clock_debug[1] = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI2);
+    g_fpga_axil_clock_debug[2] = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI3);
+    g_fpga_axil_clock_debug[3] = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI4);
+    g_fpga_axil_clock_debug[4] = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SPI5);
+    g_fpga_axil_clock_debug[5] = (uint32_t)SystemCoreClock;
     if (last_hal_status != NULL)
     {
       *last_hal_status = HAL_OK;

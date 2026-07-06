@@ -29,6 +29,14 @@ extern volatile uint32_t g_ui_fpga_backend_last_reject_error;
 extern volatile uint32_t g_ui_fpga_backend_last_reject_scope_status;
 extern volatile uint32_t g_ui_fpga_backend_last_reject_scope_count;
 extern volatile uint32_t g_ui_fpga_backend_last_reject_single_ms;
+extern volatile uint32_t g_ui_fpga_backend_fpga_id;
+extern volatile uint32_t g_ui_fpga_backend_fpga_id_valid;
+extern volatile uint32_t g_ui_fpga_backend_fpga_version;
+extern volatile uint32_t g_ui_fpga_backend_fpga_version_valid;
+extern volatile uint32_t g_ui_fpga_backend_selected_bus;
+extern volatile uint32_t g_ui_fpga_backend_probe_bus;
+extern volatile uint32_t g_ui_fpga_backend_probe_attempts;
+extern volatile uint32_t g_ui_fpga_backend_probe_debug[12];
 
 void ui_fpga_backend_config_default(ui_fpga_backend_config_t *config);
 void ui_fpga_backend_set_config(const ui_fpga_backend_config_t *config);

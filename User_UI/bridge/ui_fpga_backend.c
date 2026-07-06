@@ -27,6 +27,7 @@
 #define UI_FPGA_CMD_TIMEOUT_MS       60000UL
 #define UI_FPGA_IDLE_SLEEP_TICKS     2UL
 #define UI_FPGA_BUSY_SLEEP_TICKS     1UL
+#define UI_FPGA_IDENTITY_RETRY_MS    1000UL
 #define UI_FPGA_AWG_DEFAULT_FREQ_HZ  10000UL
 #define UI_FPGA_AWG_AMPLITUDE_CODE   255U
 #define UI_FPGA_AWG_OFFSET_CODE      128U
@@ -106,6 +107,14 @@ volatile uint32_t g_ui_fpga_backend_last_reject_error;
 volatile uint32_t g_ui_fpga_backend_last_reject_scope_status;
 volatile uint32_t g_ui_fpga_backend_last_reject_scope_count;
 volatile uint32_t g_ui_fpga_backend_last_reject_single_ms;
+volatile uint32_t g_ui_fpga_backend_fpga_id;
+volatile uint32_t g_ui_fpga_backend_fpga_id_valid;
+volatile uint32_t g_ui_fpga_backend_fpga_version;
+volatile uint32_t g_ui_fpga_backend_fpga_version_valid;
+volatile uint32_t g_ui_fpga_backend_selected_bus;
+volatile uint32_t g_ui_fpga_backend_probe_bus;
+volatile uint32_t g_ui_fpga_backend_probe_attempts;
+volatile uint32_t g_ui_fpga_backend_probe_debug[12];
 volatile uint32_t g_ui_fpga_backend_last_scope_status;
 volatile uint32_t g_ui_fpga_backend_last_scope_count;
 volatile int32_t g_ui_fpga_backend_last_a_min;
@@ -122,6 +131,7 @@ volatile int32_t g_ui_fpga_backend_last_stats_b_min;
 volatile int32_t g_ui_fpga_backend_last_stats_b_max;
 volatile int32_t g_ui_fpga_backend_last_stats_b_last;
 static ui_fpga_backend_context_t s_backend;
+extern volatile uint32_t g_fpga_axil_error_debug[8];
 
 static void stop_scope_run(void);
 static void set_center_display_window(uint32_t capture_depth, uint32_t display_points,
@@ -171,6 +181,39 @@ static HAL_StatusTypeDef write32(fpga_axil_channel_t *ch, uint32_t offset, uint3
     return fpga_axil_write32(ch, AC7100B_AD_DA_ADDR(offset), value, 0x0FU);
 }
 
+static bool cache_fpga_identity_from_axil_debug(void)
+{
+    bool found_id = false;
+
+    for (uint32_t i = 0; i < 8U; ++i)
+    {
+        if (g_fpga_axil_error_debug[i] == AC7100B_AD_DA_ID_VALUE)
+        {
+            found_id = true;
+            g_ui_fpga_backend_fpga_id = AC7100B_AD_DA_ID_VALUE;
+            g_ui_fpga_backend_fpga_id_valid = 1U;
+            break;
+        }
+    }
+
+    if (!found_id) return false;
+
+    for (uint32_t i = 0; i < 8U; ++i)
+    {
+        uint32_t value = g_fpga_axil_error_debug[i];
+        if ((value >= 0x00010000UL) &&
+            (value != 0xFFFFFFFFUL) &&
+            (value != AC7100B_AD_DA_ID_VALUE))
+        {
+            g_ui_fpga_backend_fpga_version = value;
+            g_ui_fpga_backend_fpga_version_valid = 1U;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static uint32_t clamp_u32(uint32_t value, uint32_t min_value, uint32_t max_value)
 {
     if (value < min_value) return min_value;
@@ -180,36 +223,47 @@ static uint32_t clamp_u32(uint32_t value, uint32_t min_value, uint32_t max_value
 
 static HAL_StatusTypeDef verify_identity(fpga_axil_channel_t *ch)
 {
-    uint32_t value;
+    uint32_t id;
+    uint32_t version;
+    uint32_t clock_hz;
 
-    if (read32(ch, AC7100B_AD_DA_REG_ID, &value) != HAL_OK)
+    if (read32(ch, AC7100B_AD_DA_REG_ID, &id) != HAL_OK)
+    {
+        g_ui_fpga_backend_fpga_id_valid = 0U;
+        (void)cache_fpga_identity_from_axil_debug();
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_ID;
+        return HAL_ERROR;
+    }
+    g_ui_fpga_backend_fpga_id = id;
+    g_ui_fpga_backend_fpga_id_valid = 1U;
+
+    if (read32(ch, AC7100B_AD_DA_REG_VERSION, &version) != HAL_OK)
+    {
+        g_ui_fpga_backend_fpga_version_valid = 0U;
+        (void)cache_fpga_identity_from_axil_debug();
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_VERSION;
+        return HAL_ERROR;
+    }
+    g_ui_fpga_backend_fpga_version = version;
+    g_ui_fpga_backend_fpga_version_valid = 1U;
+
+    if (id != AC7100B_AD_DA_ID_VALUE)
     {
         g_ui_fpga_backend_last_error = UI_FPGA_ERR_ID;
         return HAL_ERROR;
     }
-    if (value != AC7100B_AD_DA_ID_VALUE)
-    {
-        g_ui_fpga_backend_last_error = UI_FPGA_ERR_ID;
-        return HAL_ERROR;
-    }
-
-    if (read32(ch, AC7100B_AD_DA_REG_VERSION, &value) != HAL_OK)
-    {
-        g_ui_fpga_backend_last_error = UI_FPGA_ERR_VERSION;
-        return HAL_ERROR;
-    }
-    if (value != AC7100B_AD_DA_VERSION_VALUE)
+    if (version != AC7100B_AD_DA_VERSION_VALUE)
     {
         g_ui_fpga_backend_last_error = UI_FPGA_ERR_VERSION;
         return HAL_ERROR;
     }
 
-    if (read32(ch, AC7100B_AD_DA_REG_SAMPLE_CLOCK_HZ, &value) != HAL_OK)
+    if (read32(ch, AC7100B_AD_DA_REG_SAMPLE_CLOCK_HZ, &clock_hz) != HAL_OK)
     {
         g_ui_fpga_backend_last_error = UI_FPGA_ERR_CLOCK;
         return HAL_ERROR;
     }
-    if (value != AC7100B_AD_DA_SAMPLE_CLOCK_100M)
+    if (clock_hz != AC7100B_AD_DA_SAMPLE_CLOCK_100M)
     {
         g_ui_fpga_backend_last_error = UI_FPGA_ERR_CLOCK;
         return HAL_ERROR;
@@ -242,6 +296,46 @@ static HAL_StatusTypeDef ensure_osc_ready(void)
     if (init_channel(&s_backend.osc_ch, s_backend.config.osc_bus) != HAL_OK) return HAL_ERROR;
     s_backend.osc_ready = true;
     return HAL_OK;
+}
+
+static HAL_StatusTypeDef select_available_backend_bus(void)
+{
+    static const fpga_axil_bus_id_t fallback_buses[] = {
+        FPGA_AXIL_BUS_SPI4,
+        FPGA_AXIL_BUS_SPI3,
+        FPGA_AXIL_BUS_SPI2,
+    };
+    fpga_axil_channel_t probe;
+
+    for (uint32_t i = 0; i < sizeof(fallback_buses) / sizeof(fallback_buses[0]); ++i)
+    {
+        fpga_axil_bus_id_t bus = fallback_buses[i];
+        uint32_t debug_base = i * 4U;
+        g_ui_fpga_backend_probe_bus = (uint32_t)bus;
+        g_ui_fpga_backend_probe_attempts++;
+        if (init_channel(&probe, bus) != HAL_OK)
+        {
+            g_ui_fpga_backend_probe_debug[debug_base + 0U] = (uint32_t)bus;
+            g_ui_fpga_backend_probe_debug[debug_base + 1U] = g_ui_fpga_backend_last_error;
+            g_ui_fpga_backend_probe_debug[debug_base + 2U] = g_fpga_axil_error_debug[2];
+            g_ui_fpga_backend_probe_debug[debug_base + 3U] = g_fpga_axil_error_debug[4];
+            continue;
+        }
+
+        s_backend.config.awg_bus = bus;
+        s_backend.config.osc_bus = bus;
+        s_backend.awg_ch = probe;
+        s_backend.awg_ready = true;
+        s_backend.osc_ready = false;
+        g_ui_fpga_backend_selected_bus = (uint32_t)bus;
+        g_ui_fpga_backend_probe_debug[debug_base + 0U] = (uint32_t)bus;
+        g_ui_fpga_backend_probe_debug[debug_base + 1U] = UI_FPGA_ERR_NONE;
+        g_ui_fpga_backend_probe_debug[debug_base + 2U] = g_ui_fpga_backend_fpga_id;
+        g_ui_fpga_backend_probe_debug[debug_base + 3U] = g_ui_fpga_backend_fpga_version;
+        return HAL_OK;
+    }
+
+    return HAL_ERROR;
 }
 
 static ad9708_waveform_t map_awg_wave(awg_wave_type_t wave, bool *supported)
@@ -1956,6 +2050,31 @@ static void init_backend_state(void)
     }
 }
 
+static void retry_backend_identity_if_needed(void)
+{
+    static uint32_t s_last_retry_ms;
+    uint32_t now;
+
+    if (g_ui_fpga_backend_status == UI_FPGA_BACKEND_STATUS_READY) return;
+
+    now = HAL_GetTick();
+    if (s_last_retry_ms != 0U && (now - s_last_retry_ms) < UI_FPGA_IDENTITY_RETRY_MS) {
+        return;
+    }
+    s_last_retry_ms = now;
+
+    g_ui_fpga_backend_status = UI_FPGA_BACKEND_STATUS_INIT;
+    if (((ensure_awg_ready() == HAL_OK) || (select_available_backend_bus() == HAL_OK)) &&
+        ensure_osc_ready() == HAL_OK)
+    {
+        g_ui_fpga_backend_status = UI_FPGA_BACKEND_STATUS_READY;
+    }
+    else
+    {
+        g_ui_fpga_backend_status = UI_FPGA_BACKEND_STATUS_ERROR;
+    }
+}
+
 void ui_fpga_backend_thread_entry(ULONG id)
 {
     ui_backend_cmd_t cmd;
@@ -1963,7 +2082,8 @@ void ui_fpga_backend_thread_entry(ULONG id)
 
     init_backend_state();
     g_ui_fpga_backend_status = UI_FPGA_BACKEND_STATUS_INIT;
-    if (ensure_awg_ready() == HAL_OK && ensure_osc_ready() == HAL_OK)
+    if (((ensure_awg_ready() == HAL_OK) || (select_available_backend_bus() == HAL_OK)) &&
+        ensure_osc_ready() == HAL_OK)
     {
         g_ui_fpga_backend_status = UI_FPGA_BACKEND_STATUS_READY;
     }
@@ -1988,6 +2108,7 @@ void ui_fpga_backend_thread_entry(ULONG id)
         }
         else
         {
+            retry_backend_identity_if_needed();
             sleep_ticks(UI_FPGA_IDLE_SLEEP_TICKS);
         }
     }
