@@ -20,7 +20,15 @@
 
 #include "uart.h"
 #include "lua_shell.h"
-#if ESP8266_TCP_CONTROL_DEMO
+
+#ifndef ESP8266_TCP_CONTROL_DEMO
+#define ESP8266_TCP_CONTROL_DEMO 0
+#endif
+#ifndef ESP8266_LUA_SERVICE
+#define ESP8266_LUA_SERVICE 0
+#endif
+
+#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
 #include "esp8266_transport.h"
 #endif
 
@@ -103,7 +111,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
-#if ESP8266_TCP_CONTROL_DEMO
+#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
     if (huart->Instance == USART2)
     {
         esp8266_transport_uart_rx_event(huart, Size);
@@ -116,7 +124,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
-#if ESP8266_TCP_CONTROL_DEMO
+#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
     if (huart->Instance == USART2)
     {
         esp8266_transport_uart_error(huart);

@@ -303,7 +303,7 @@ void HAL_UART_MspInit(UART_HandleTypeDef* uartHandle)
     HAL_NVIC_SetPriority(USART2_IRQn, 0, 0);
     HAL_NVIC_EnableIRQ(USART2_IRQn);
   /* USER CODE BEGIN USART2_MspInit 1 */
-#if ESP8266_TCP_CONTROL_DEMO
+#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
     if (USART2_RX_DMA_Init() != HAL_OK)
     {
       Error_Handler();
@@ -363,7 +363,7 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef* uartHandle)
     /* USART2 interrupt Deinit */
     HAL_NVIC_DisableIRQ(USART2_IRQn);
   /* USER CODE BEGIN USART2_MspDeInit 1 */
-#if ESP8266_TCP_CONTROL_DEMO
+#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
     HAL_NVIC_DisableIRQ(GPDMA1_Channel8_IRQn);
     (void)HAL_DMAEx_List_DeInit(&handle_GPDMA1_Channel8);
 #endif

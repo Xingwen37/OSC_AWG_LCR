@@ -65,7 +65,9 @@ Desktop.ini
 
 # ---- Local toolchain bundles (xPack OpenOCD, etc.) ----
 # Downloaded into tools/ for local debug; not part of the source tree.
-tools/
+tools/*
+!tools/lua_uart_upload.py
+!tools/lua_wifi_upload.py
 
 lvgl-release-v9.0/
 

@@ -1,12 +1,12 @@
 # Lua Runtime
 
-本文档固化 MCU Lua runtime 的当前能力、资源边界、USART1 运维命令和仪器自动化 API。实现代码位于 `Appli/LuaEngine/`，官方 Lua 源码位于 `vendor/lua-5.4.8/`。
+本文档固化 MCU Lua runtime 的当前能力、资源边界、USART1/WiFi 运维入口和仪器自动化 API。实现代码位于 `Appli/LuaEngine/`，官方 Lua 源码位于 `vendor/lua-5.4.8/`。
 
 ## 当前状态
 
 - Lua 版本：Lua.org 官方 Lua 5.4.8。
 - 运行模型：Lua service 是长期 ThreadX 服务线程；每次 run 创建新的 Lua state，运行结束销毁。
-- 脚本来源：默认 `1:/lua/main.lua`；支持 USART1 上传到 `1:/lua` 或 `1:/tmp/lua` 后选择运行；保留内置 selftest。
+- 脚本来源：默认 `1:/lua/main.lua`；支持 USART1 或 ESP8266 WiFi TCP 上传到 `1:/lua` / `1:/tmp/lua` 后选择运行；保留内置 selftest。
 - 安全库：只手动注册 base/table/string/coroutine 和项目 binding；不调用 `luaL_openlibs()`。
 - 禁止库：不开放 Lua `io`、`os`、`package`、`debug`。
 - 调度边界：Lua 只在 Lua 线程运行，不在 ISR、DMA callback、LVGL timer 中执行。
@@ -43,6 +43,43 @@ lua selftest
 - 拒绝 `..`、反斜杠、控制字符、非白名单根目录和非 `.lua` 上传/删除目标。
 - `lua put` 使用 size + CRC32 + 分块 ACK；先写 `<target>.part`，校验成功后 rename。
 - 单脚本上传上限 32 KiB；默认拒绝覆盖，带 `force` 才覆盖。
+
+## ESP8266 WiFi Lua Service
+
+WiFi Lua service 是 USART1 shell 之外的远程运维入口，使用 ESP8266、USART2 RX DMA、AT parser 和 TCP server transport。它不做 HTTP、不做 Lua REPL、不执行 TCP 即时 Lua 代码；上传脚本必须落盘、CRC32 校验并通过白名单路径检查后，才能用 `LUA:RUN` 选择运行。
+
+启用方式：
+
+```powershell
+cmake --preset Debug -DESP8266_LUA_SERVICE=1 -DESP8266_TCP_CONTROL_DEMO=0 -DESP8266_TCP_SERVER_TEST=0 -DESP8266_TCP_TEST_MODE=2 -DESP8266_TCP_TEST_STA_SSID="<ssid>" -DESP8266_TCP_TEST_STA_PASSWORD="<password>"
+cmake --build --preset Debug
+```
+
+TCP 端口默认 `5000`，首版默认 STA 模式，凭据仍由 CMake 编译期变量提供。基础命令包括：
+
+```text
+PING
+STATUS
+LUA:ROOTS
+LUA:RUN <path> [timeout=<ms>]
+LUA:STOP
+LUA:STATUS
+LUA:HISTORY
+LUA:LOG TAIL [n]
+LUA:LOG CLEAR
+LUA:LS [path]
+LUA:STAT <path>
+LUA:PUT <path.lua> size=<bytes> crc=<hex> [force]
+```
+
+PC 上传工具：
+
+```powershell
+python tools/lua_wifi_upload.py --host 192.168.1.102 --path 1:/tmp/lua/test.lua --force test.lua
+python tools/lua_wifi_upload.py --host 192.168.1.102 --path 1:/lua/main.lua --force --run --timeout-ms 5000 main.lua
+```
+
+WiFi 与 USART1 shell 共用 Lua service 状态仲裁。Lua 正在 `LOADING`/`RUNNING` 或已有上传会话时，新的上传/运行请求返回 busy。完整协议和 GDB 变量见 `docs/WIFI_LUA_SERVICE.md`。
 
 ## Lua 基础 API
 

@@ -22,6 +22,7 @@ esp8266_status_t esp8266_transport_send_raw(const uint8_t *data, size_t len, uin
 esp8266_status_t esp8266_transport_send_cmd(const char *cmd, uint32_t timeout_ms);
 int esp8266_transport_read_byte(uint8_t *byte);
 void esp8266_transport_discard_rx(void);
+void esp8266_transport_poll_rx_events(void);
 
 void esp8266_transport_uart_rx_event(UART_HandleTypeDef *huart, uint16_t position);
 void esp8266_transport_uart_error(UART_HandleTypeDef *huart);

@@ -144,6 +144,26 @@ void esp8266_transport_discard_rx(void)
     s_rx_tail = s_rx_head;
 }
 
+void esp8266_transport_poll_rx_events(void)
+{
+    if (s_huart == NULL)
+    {
+        return;
+    }
+
+    /*
+     * On this board the USART2/GPDMA RX transfer can advance even when the
+     * HAL receive-to-idle callback is not delivered promptly.  Pump the HAL
+     * handlers from the service thread so short ESP8266 AT replies are moved
+     * from the DMA buffer into the software ring.
+     */
+    HAL_UART_IRQHandler(s_huart);
+    if (s_huart->hdmarx != NULL)
+    {
+        HAL_DMA_IRQHandler(s_huart->hdmarx);
+    }
+}
+
 static void ring_push(uint8_t byte)
 {
     uint16_t next;
