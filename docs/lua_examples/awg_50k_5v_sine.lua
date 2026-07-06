@@ -13,12 +13,12 @@ local function submit(label, result)
   return status
 end
 
-for ch = 0, 1 do
-  submit('ch' .. (ch + 1) .. '.wave', awg.set_wave(ch, 'sine'))
-  submit('ch' .. (ch + 1) .. '.freq', awg.set_freq(ch, 50000))
-  submit('ch' .. (ch + 1) .. '.vpp', awg.set_vpp(ch, 5.0))
-  submit('ch' .. (ch + 1) .. '.offset', awg.set_offset(ch, 0.0))
-  submit('ch' .. (ch + 1) .. '.output', awg.output(ch, true))
+for _, ch in ipairs({ 'ch1', 'ch2' }) do
+  submit(ch .. '.wave', awg.set_wave(ch, 'sine'))
+  submit(ch .. '.freq', awg.set_freq(ch, 50000))
+  submit(ch .. '.vpp', awg.set_vpp(ch, 5.0))
+  submit(ch .. '.offset', awg.set_offset(ch, 0.0))
+  submit(ch .. '.output', awg.output(ch, true))
 end
 
 print('AWG CH1/CH2 50kHz 5Vpp sine done')

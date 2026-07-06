@@ -7,139 +7,68 @@
 #include "bridge/ui_backend_cmd.h"
 #include "common/ui_awg_meta.h"
 #include "lauxlib.h"
-#include "lua_engine.h"
-#include "lua_time.h"
-#include "tx_api.h"
+#include "lua_bindings_common.h"
 
-#define LUA_AWG_WAIT_POLL_MS 10U
-
-static int lua_awg_push_result(lua_State *L, ui_backend_result_t result, uint32_t seq)
+static bool lua_awg_parse_wave(lua_State *L, int index, awg_wave_type_t *wave)
 {
-    lua_createtable(L, 0, 3);
-    lua_pushboolean(L, result == UI_BACKEND_OK);
-    lua_setfield(L, -2, "ok");
-    lua_pushinteger(L, (lua_Integer)seq);
-    lua_setfield(L, -2, "seq");
-    lua_pushinteger(L, (lua_Integer)result);
-    lua_setfield(L, -2, "result");
-    return 1;
-}
-
-static int lua_awg_push_error(lua_State *L, const char *message)
-{
-    lua_createtable(L, 0, 3);
-    lua_pushboolean(L, 0);
-    lua_setfield(L, -2, "ok");
-    lua_pushinteger(L, 0);
-    lua_setfield(L, -2, "seq");
-    lua_pushstring(L, message);
-    lua_setfield(L, -2, "error");
-    return 1;
-}
-
-static const char *lua_awg_status_state_text(ui_backend_cmd_state_t state)
-{
-    switch (state) {
-    case UI_BACKEND_CMD_IDLE:
-        return "idle";
-    case UI_BACKEND_CMD_PENDING:
-        return "pending";
-    case UI_BACKEND_CMD_ACKED:
-        return "acked";
-    case UI_BACKEND_CMD_REJECTED:
-        return "rejected";
-    case UI_BACKEND_CMD_TIMED_OUT:
-        return "timeout";
-    default:
-        return "unknown";
-    }
-}
-
-static int lua_awg_push_status(lua_State *L, const ui_backend_cmd_status_t *status)
-{
-    lua_createtable(L, 0, 7);
-    lua_pushboolean(L, status->state == UI_BACKEND_CMD_ACKED);
-    lua_setfield(L, -2, "ok");
-    lua_pushinteger(L, (lua_Integer)status->seq);
-    lua_setfield(L, -2, "seq");
-    lua_pushstring(L, lua_awg_status_state_text(status->state));
-    lua_setfield(L, -2, "state");
-    lua_pushinteger(L, (lua_Integer)status->result);
-    lua_setfield(L, -2, "result");
-    lua_pushinteger(L, (lua_Integer)status->backend_code);
-    lua_setfield(L, -2, "backend_code");
-    lua_pushnumber(L, (lua_Number)status->actual_value);
-    lua_setfield(L, -2, "actual_value");
-    lua_pushinteger(L, (lua_Integer)status->updated_ms);
-    lua_setfield(L, -2, "updated_ms");
-    return 1;
-}
-
-static bool lua_awg_check_channel(lua_State *L, int index, ui_channel_t *channel)
-{
-    lua_Integer ch = luaL_checkinteger(L, index);
-    if ((ch < 0) || (ch >= UI_CH_COUNT)) {
+    if (lua_isinteger(L, index)) {
+        lua_Integer value = lua_tointeger(L, index);
+        if ((value >= 0) && (value < AWG_WAVE_COUNT)) {
+            *wave = (awg_wave_type_t)value;
+            return true;
+        }
         return false;
     }
 
-    *channel = (ui_channel_t)ch;
+    const char *name = luaL_checkstring(L, index);
+    if (strcmp(name, "sine") == 0) {
+        *wave = AWG_WAVE_SINE;
+    } else if (strcmp(name, "square") == 0) {
+        *wave = AWG_WAVE_SQUARE;
+    } else if (strcmp(name, "triangle") == 0) {
+        *wave = AWG_WAVE_TRIANGLE;
+    } else if (strcmp(name, "pulse") == 0) {
+        *wave = AWG_WAVE_PULSE;
+    } else if (strcmp(name, "noise") == 0) {
+        *wave = AWG_WAVE_NOISE;
+    } else {
+        return false;
+    }
     return true;
 }
 
 static int lua_awg_submit_param(lua_State *L, awg_param_t param)
 {
     ui_channel_t channel;
-    uint32_t seq = 0U;
 
-    if (!lua_awg_check_channel(L, 1, &channel)) {
-        return lua_awg_push_error(L, "AWG channel must be 0 or 1");
+    if (!lua_bindings_check_channel(L, 1, &channel)) {
+        return lua_bindings_push_error(L, "AWG channel must be 1/2, ch1, or ch2");
     }
 
     lua_Number value = luaL_checknumber(L, 2);
-    ui_backend_result_t result =
-        ui_backend_cmd_submit_value_tracked(UI_BACKEND_DOMAIN_AWG,
-                                            UI_BACKEND_CMD_AWG_SET_PARAM,
-                                            channel,
-                                            (uint16_t)param,
-                                            (float)value,
-                                            0,
-                                            0U,
-                                            &seq);
-    return lua_awg_push_result(L, result, seq);
+    return lua_bindings_submit_and_push(L,
+                                        UI_BACKEND_DOMAIN_AWG,
+                                        UI_BACKEND_CMD_AWG_SET_PARAM,
+                                        channel,
+                                        (uint16_t)param,
+                                        (float)value,
+                                        0,
+                                        0U);
 }
 
-static awg_wave_type_t lua_awg_parse_wave(lua_State *L, int index, bool *ok)
+static ui_backend_result_t lua_awg_submit_param_value(ui_channel_t channel,
+                                                      awg_param_t param,
+                                                      float value,
+                                                      uint32_t *seq)
 {
-    *ok = true;
-
-    if (lua_isinteger(L, index)) {
-        lua_Integer wave = lua_tointeger(L, index);
-        if ((wave >= 0) && (wave < AWG_WAVE_COUNT)) {
-            return (awg_wave_type_t)wave;
-        }
-        *ok = false;
-        return AWG_WAVE_NONE;
-    }
-
-    const char *name = luaL_checkstring(L, index);
-    if (strcmp(name, "sine") == 0) {
-        return AWG_WAVE_SINE;
-    }
-    if (strcmp(name, "square") == 0) {
-        return AWG_WAVE_SQUARE;
-    }
-    if (strcmp(name, "triangle") == 0) {
-        return AWG_WAVE_TRIANGLE;
-    }
-    if (strcmp(name, "pulse") == 0) {
-        return AWG_WAVE_PULSE;
-    }
-    if (strcmp(name, "noise") == 0) {
-        return AWG_WAVE_NOISE;
-    }
-
-    *ok = false;
-    return AWG_WAVE_NONE;
+    return lua_bindings_submit(UI_BACKEND_DOMAIN_AWG,
+                               UI_BACKEND_CMD_AWG_SET_PARAM,
+                               channel,
+                               (uint16_t)param,
+                               value,
+                               0,
+                               0U,
+                               seq);
 }
 
 static int lua_awg_set_freq(lua_State *L)
@@ -160,91 +89,136 @@ static int lua_awg_set_offset(lua_State *L)
 static int lua_awg_set_wave(lua_State *L)
 {
     ui_channel_t channel;
-    uint32_t seq = 0U;
-    bool ok;
+    awg_wave_type_t wave;
 
-    if (!lua_awg_check_channel(L, 1, &channel)) {
-        return lua_awg_push_error(L, "AWG channel must be 0 or 1");
+    if (!lua_bindings_check_channel(L, 1, &channel)) {
+        return lua_bindings_push_error(L, "AWG channel must be 1/2, ch1, or ch2");
+    }
+    if (!lua_awg_parse_wave(L, 2, &wave)) {
+        return lua_bindings_push_error(L, "AWG wave must be sine/square/triangle/pulse/noise or 0..4");
     }
 
-    awg_wave_type_t wave = lua_awg_parse_wave(L, 2, &ok);
-    if (!ok) {
-        return lua_awg_push_error(L, "AWG wave must be sine/square/triangle/pulse/noise or 0..4");
-    }
-
-    ui_backend_result_t result =
-        ui_backend_cmd_submit_value_tracked(UI_BACKEND_DOMAIN_AWG,
-                                            UI_BACKEND_CMD_AWG_SET_WAVE_TYPE,
-                                            channel,
-                                            0U,
-                                            0.0f,
-                                            (int32_t)wave,
-                                            (uint32_t)wave,
-                                            &seq);
-    return lua_awg_push_result(L, result, seq);
+    return lua_bindings_submit_and_push(L,
+                                        UI_BACKEND_DOMAIN_AWG,
+                                        UI_BACKEND_CMD_AWG_SET_WAVE_TYPE,
+                                        channel,
+                                        0U,
+                                        0.0f,
+                                        (int32_t)wave,
+                                        (uint32_t)wave);
 }
 
 static int lua_awg_output(lua_State *L)
 {
     ui_channel_t channel;
-    uint32_t seq = 0U;
+    int enabled;
 
-    if (!lua_awg_check_channel(L, 1, &channel)) {
-        return lua_awg_push_error(L, "AWG channel must be 0 or 1");
+    if (!lua_bindings_check_channel(L, 1, &channel)) {
+        return lua_bindings_push_error(L, "AWG channel must be 1/2, ch1, or ch2");
     }
 
-    int enabled = lua_toboolean(L, 2);
-    ui_backend_result_t result =
-        ui_backend_cmd_submit_value_tracked(UI_BACKEND_DOMAIN_AWG,
-                                            UI_BACKEND_CMD_AWG_SET_CHANNEL_ENABLED,
-                                            channel,
-                                            0U,
-                                            0.0f,
-                                            enabled ? 1 : 0,
-                                            enabled ? 1U : 0U,
-                                            &seq);
-    return lua_awg_push_result(L, result, seq);
+    enabled = lua_toboolean(L, 2);
+    return lua_bindings_submit_and_push(L,
+                                        UI_BACKEND_DOMAIN_AWG,
+                                        UI_BACKEND_CMD_AWG_SET_CHANNEL_ENABLED,
+                                        channel,
+                                        0U,
+                                        0.0f,
+                                        enabled ? 1 : 0,
+                                        enabled ? 1U : 0U);
+}
+
+static int lua_awg_configure(lua_State *L)
+{
+    ui_channel_t channel;
+    int out_index = 1;
+
+    if (!lua_bindings_check_channel(L, 1, &channel)) {
+        return lua_bindings_push_error(L, "AWG channel must be 1/2, ch1, or ch2");
+    }
+    luaL_checktype(L, 2, LUA_TTABLE);
+
+    lua_bindings_batch_begin(L);
+
+    lua_getfield(L, 2, "freq");
+    if (!lua_isnil(L, -1)) {
+        uint32_t seq = 0U;
+        ui_backend_result_t result = lua_awg_submit_param_value(channel, AWG_PARAM_FREQ,
+                                                                (float)luaL_checknumber(L, -1),
+                                                                &seq);
+        lua_bindings_batch_add_result(L, &out_index, "freq", result, seq);
+    }
+    lua_pop(L, 1);
+
+    lua_getfield(L, 2, "vpp");
+    if (!lua_isnil(L, -1)) {
+        uint32_t seq = 0U;
+        ui_backend_result_t result = lua_awg_submit_param_value(channel, AWG_PARAM_VPP,
+                                                                (float)luaL_checknumber(L, -1),
+                                                                &seq);
+        lua_bindings_batch_add_result(L, &out_index, "vpp", result, seq);
+    }
+    lua_pop(L, 1);
+
+    lua_getfield(L, 2, "offset");
+    if (!lua_isnil(L, -1)) {
+        uint32_t seq = 0U;
+        ui_backend_result_t result = lua_awg_submit_param_value(channel, AWG_PARAM_OFFSET,
+                                                                (float)luaL_checknumber(L, -1),
+                                                                &seq);
+        lua_bindings_batch_add_result(L, &out_index, "offset", result, seq);
+    }
+    lua_pop(L, 1);
+
+    lua_getfield(L, 2, "wave");
+    if (!lua_isnil(L, -1)) {
+        uint32_t seq = 0U;
+        awg_wave_type_t wave;
+        ui_backend_result_t result;
+        if (!lua_awg_parse_wave(L, -1, &wave)) {
+            lua_pop(L, 1);
+            return lua_bindings_push_error(L, "AWG wave must be sine/square/triangle/pulse/noise or 0..4");
+        }
+        result = lua_bindings_submit(UI_BACKEND_DOMAIN_AWG,
+                                     UI_BACKEND_CMD_AWG_SET_WAVE_TYPE,
+                                     channel,
+                                     0U,
+                                     0.0f,
+                                     (int32_t)wave,
+                                     (uint32_t)wave,
+                                     &seq);
+        lua_bindings_batch_add_result(L, &out_index, "wave", result, seq);
+    }
+    lua_pop(L, 1);
+
+    lua_getfield(L, 2, "output");
+    if (!lua_isnil(L, -1)) {
+        uint32_t seq = 0U;
+        int enabled = lua_toboolean(L, -1);
+        ui_backend_result_t result =
+            lua_bindings_submit(UI_BACKEND_DOMAIN_AWG,
+                                UI_BACKEND_CMD_AWG_SET_CHANNEL_ENABLED,
+                                channel,
+                                0U,
+                                0.0f,
+                                enabled ? 1 : 0,
+                                enabled ? 1U : 0U,
+                                &seq);
+        lua_bindings_batch_add_result(L, &out_index, "output", result, seq);
+    }
+    lua_pop(L, 1);
+
+    return 1;
 }
 
 static int lua_awg_status(lua_State *L)
 {
-    uint32_t seq = (uint32_t)luaL_checkinteger(L, 1);
-    ui_backend_cmd_status_t status;
-
-    if (!ui_backend_cmd_status(seq, &status)) {
-        return lua_awg_push_error(L, "AWG seq not found");
-    }
-    return lua_awg_push_status(L, &status);
+    return lua_bindings_status(L, "AWG");
 }
 
 static int lua_awg_wait(lua_State *L)
 {
-    uint32_t seq = (uint32_t)luaL_checkinteger(L, 1);
-    uint32_t timeout_ms = (uint32_t)luaL_optinteger(L, 2, 1000);
-    uint32_t start_ms = lua_time_ms();
-    ui_backend_cmd_status_t status;
-
-    while (1) {
-        (void)lua_engine_raise_if_timed_out(L);
-
-        if (!ui_backend_cmd_status(seq, &status)) {
-            return lua_awg_push_error(L, "AWG seq not found");
-        }
-
-        if (status.state != UI_BACKEND_CMD_PENDING) {
-            return lua_awg_push_status(L, &status);
-        }
-
-        if ((timeout_ms == 0U) || ((lua_time_ms() - start_ms) >= timeout_ms)) {
-            (void)ui_backend_cmd_reject(seq, UI_BACKEND_ERR_TIMEOUT, 0);
-            if (!ui_backend_cmd_status(seq, &status)) {
-                return lua_awg_push_error(L, "AWG seq not found after timeout");
-            }
-            return lua_awg_push_status(L, &status);
-        }
-
-        tx_thread_sleep(LUA_AWG_WAIT_POLL_MS);
-    }
+    return lua_bindings_wait(L, "AWG");
 }
 
 void lua_bindings_awg_register(lua_State *L)
@@ -255,6 +229,7 @@ void lua_bindings_awg_register(lua_State *L)
         {"set_offset", lua_awg_set_offset},
         {"set_wave", lua_awg_set_wave},
         {"output", lua_awg_output},
+        {"configure", lua_awg_configure},
         {"status", lua_awg_status},
         {"wait", lua_awg_wait},
         {NULL, NULL},

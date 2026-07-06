@@ -1722,6 +1722,89 @@ static HAL_StatusTypeDef handle_osc_command(const ui_backend_cmd_t *cmd, float *
     }
 }
 
+static HAL_StatusTypeDef handle_lcr_command(const ui_backend_cmd_t *cmd, float *actual)
+{
+    if (actual != NULL) *actual = cmd->value_f32;
+
+    switch (cmd->type)
+    {
+    case UI_BACKEND_CMD_LCR_SET_PRIMARY:
+        if (cmd->value_u32 >= LCR_PRIMARY_COUNT)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+            return HAL_ERROR;
+        }
+        ui_backend_data_set_lcr_primary((lcr_primary_t)cmd->value_u32);
+        return HAL_OK;
+
+    case UI_BACKEND_CMD_LCR_SET_TEST_FREQ:
+        if (cmd->value_f32 <= 0.0f)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+            return HAL_ERROR;
+        }
+        ui_backend_data_set_lcr_test_freq(cmd->value_f32);
+        return HAL_OK;
+
+    case UI_BACKEND_CMD_LCR_SET_TEST_LEVEL:
+        if (cmd->value_f32 <= 0.0f)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+            return HAL_ERROR;
+        }
+        ui_backend_data_set_lcr_test_level(cmd->value_f32);
+        return HAL_OK;
+
+    case UI_BACKEND_CMD_LCR_SET_EQUIV:
+        if (cmd->value_u32 >= LCR_EQ_COUNT)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+            return HAL_ERROR;
+        }
+        ui_backend_data_set_lcr_equiv((lcr_equiv_t)cmd->value_u32);
+        return HAL_OK;
+
+    case UI_BACKEND_CMD_LCR_SET_CONDITION_MODE:
+        if (cmd->value_u32 >= LCR_COND_COUNT)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+            return HAL_ERROR;
+        }
+        ui_backend_data_set_lcr_condition_mode((lcr_condition_mode_t)cmd->value_u32);
+        return HAL_OK;
+
+    case UI_BACKEND_CMD_LCR_SET_RANGE_MODE:
+        if (cmd->value_u32 >= LCR_RANGE_COUNT)
+        {
+            g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
+            return HAL_ERROR;
+        }
+        ui_backend_data_set_lcr_range_mode((lcr_range_mode_t)cmd->value_u32);
+        return HAL_OK;
+
+    case UI_BACKEND_CMD_LCR_SET_ENABLED:
+        ui_backend_data_set_lcr_enabled(cmd->value_u32 != 0UL);
+        return HAL_OK;
+
+    case UI_BACKEND_CMD_LCR_DEFAULT:
+        ui_backend_data_set_lcr_primary(LCR_PRIMARY_C);
+        ui_backend_data_set_lcr_equiv(LCR_EQ_SERIES);
+        ui_backend_data_set_lcr_condition_mode(LCR_COND_AUTO);
+        ui_backend_data_set_lcr_range_mode(LCR_RANGE_AUTO);
+        ui_backend_data_set_lcr_enabled(true);
+        return HAL_OK;
+
+    case UI_BACKEND_CMD_LCR_OPEN_CAL:
+    case UI_BACKEND_CMD_LCR_SHORT_CAL:
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_UNSUPPORTED;
+        return HAL_ERROR;
+
+    default:
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_CMD;
+        return HAL_ERROR;
+    }
+}
+
 static void process_command(const ui_backend_cmd_t *cmd)
 {
     HAL_StatusTypeDef st;
@@ -1736,6 +1819,10 @@ static void process_command(const ui_backend_cmd_t *cmd)
     else if (cmd->domain == UI_BACKEND_DOMAIN_OSC)
     {
         st = handle_osc_command(cmd, &actual);
+    }
+    else if (cmd->domain == UI_BACKEND_DOMAIN_LCR)
+    {
+        st = handle_lcr_command(cmd, &actual);
     }
     else
     {
@@ -1758,8 +1845,14 @@ static void process_command(const ui_backend_cmd_t *cmd)
         g_ui_fpga_backend_last_reject_single_ms = g_ui_fpga_backend_last_single_ms;
         (void)ui_backend_cmd_reject(cmd->seq, reason,
                                     (int32_t)g_ui_fpga_backend_last_error);
-        s_backend.awg_ready = false;
-        s_backend.osc_ready = false;
+        if (cmd->domain == UI_BACKEND_DOMAIN_AWG)
+        {
+            s_backend.awg_ready = false;
+        }
+        else if (cmd->domain == UI_BACKEND_DOMAIN_OSC)
+        {
+            s_backend.osc_ready = false;
+        }
     }
 }
 
