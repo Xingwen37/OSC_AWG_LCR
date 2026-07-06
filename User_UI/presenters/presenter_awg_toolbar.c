@@ -316,8 +316,6 @@ static void enter_button_event_cb(lv_event_t *event)
         break;
     case AWG_NUMERIC_INPUT_OFFSET:
         value = clamp_value(value, -10.0f, 10.0f);
-        ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_AWG, UI_BACKEND_CMD_AWG_SET_PARAM,
-                                    s_input_channel, AWG_PARAM_OFFSET, value, 0, 0);
         awg_data_set_data(s_input_channel, AWG_PARAM_OFFSET, value);
         break;
     case AWG_NUMERIC_INPUT_HIGH: {
@@ -326,10 +324,6 @@ static void enter_button_event_cb(lv_event_t *event)
         float high = clamp_value(value, -10.0f, 10.0f);
         float vpp = clamp_value(high - low, 0.0f, 20.0f);
         float offset = clamp_value((high + low) / 2.0f, -10.0f, 10.0f);
-        ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_AWG, UI_BACKEND_CMD_AWG_SET_PARAM,
-                                    s_input_channel, AWG_PARAM_VPP, vpp, 0, 0);
-        ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_AWG, UI_BACKEND_CMD_AWG_SET_PARAM,
-                                    s_input_channel, AWG_PARAM_OFFSET, offset, 0, 0);
         awg_data_set_data(s_input_channel, AWG_PARAM_VPP, vpp);
         awg_data_set_data(s_input_channel, AWG_PARAM_OFFSET, offset);
         value = high;
@@ -341,10 +335,6 @@ static void enter_button_event_cb(lv_event_t *event)
         float low = clamp_value(value, -10.0f, 10.0f);
         float vpp = clamp_value(high - low, 0.0f, 20.0f);
         float offset = clamp_value((high + low) / 2.0f, -10.0f, 10.0f);
-        ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_AWG, UI_BACKEND_CMD_AWG_SET_PARAM,
-                                    s_input_channel, AWG_PARAM_VPP, vpp, 0, 0);
-        ui_backend_cmd_submit_value(UI_BACKEND_DOMAIN_AWG, UI_BACKEND_CMD_AWG_SET_PARAM,
-                                    s_input_channel, AWG_PARAM_OFFSET, offset, 0, 0);
         awg_data_set_data(s_input_channel, AWG_PARAM_VPP, vpp);
         awg_data_set_data(s_input_channel, AWG_PARAM_OFFSET, offset);
         value = low;

@@ -9,6 +9,7 @@ typedef struct {
     fpga_axil_bus_id_t default_bus;
     fpga_axil_bus_id_t awg_bus;
     fpga_axil_bus_id_t osc_bus;
+    fpga_axil_bus_id_t dac_bus;
 } ui_fpga_backend_config_t;
 
 typedef enum {

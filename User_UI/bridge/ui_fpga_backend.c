@@ -7,6 +7,7 @@
 #include "common/osc_voltage_map.h"
 #include "data/awg_data.h"
 #include "data/osc_data.h"
+#include "dac8562_test.h"
 #include "fpga_fft.h"
 #include "main.h"
 #include <stdbool.h>
@@ -29,6 +30,14 @@
 #define UI_FPGA_AWG_DEFAULT_FREQ_HZ  10000UL
 #define UI_FPGA_AWG_AMPLITUDE_CODE   255U
 #define UI_FPGA_AWG_OFFSET_CODE      128U
+#define UI_FPGA_AWG_CH1_VPP_GAIN     0.000322699129f
+#define UI_FPGA_AWG_CH1_VPP_OFFSET   1.77675133f
+#define UI_FPGA_AWG_CH1_CODE_MIN     4096U
+#define UI_FPGA_AWG_CH1_CODE_MAX     53247U
+#define UI_FPGA_AWG_CH2_VPP_GAIN     0.000162340454f
+#define UI_FPGA_AWG_CH2_VPP_OFFSET   0.853436938f
+#define UI_FPGA_AWG_CH2_CODE_MIN     4096U
+#define UI_FPGA_AWG_CH2_CODE_MAX     53247U
 #define UI_FPGA_ADC_DEBUG_PHASE_A    1UL
 #define UI_FPGA_ADC_DEBUG_PHASE_B    1UL
 #define UI_FPGA_AUTO_TARGET_CYCLES   2.5f
@@ -74,6 +83,9 @@ typedef struct {
     uint32_t awg_freq_hz[UI_CH_COUNT];
     awg_wave_type_t awg_wave[UI_CH_COUNT];
     bool awg_enabled[UI_CH_COUNT];
+    uint16_t awg_vpp_code[UI_CH_COUNT];
+    float awg_vpp_actual[UI_CH_COUNT];
+    bool awg_vpp_muted[UI_CH_COUNT];
     uint32_t osc_trigger_cfg;
     osc_trigger_source_t osc_trigger_source;
     osc_trigger_slope_t osc_trigger_slope;
@@ -138,6 +150,7 @@ void ui_fpga_backend_config_default(ui_fpga_backend_config_t *config)
     config->default_bus = FPGA_AXIL_BUS_SPI4;
     config->awg_bus = FPGA_AXIL_BUS_SPI4;
     config->osc_bus = FPGA_AXIL_BUS_SPI4;
+    config->dac_bus = FPGA_AXIL_BUS_SPI2;
 }
 
 void ui_fpga_backend_set_config(const ui_fpga_backend_config_t *config)
@@ -246,6 +259,57 @@ static ad9708_waveform_t map_awg_wave(awg_wave_type_t wave, bool *supported)
     }
 }
 
+static float awg_vpp_gain(ui_channel_t ch)
+{
+    return ch == UI_CH_1 ? UI_FPGA_AWG_CH1_VPP_GAIN :
+                           UI_FPGA_AWG_CH2_VPP_GAIN;
+}
+
+static float awg_vpp_offset(ui_channel_t ch)
+{
+    return ch == UI_CH_1 ? UI_FPGA_AWG_CH1_VPP_OFFSET :
+                           UI_FPGA_AWG_CH2_VPP_OFFSET;
+}
+
+static uint16_t awg_vpp_code_min(ui_channel_t ch)
+{
+    return ch == UI_CH_1 ? UI_FPGA_AWG_CH1_CODE_MIN :
+                           UI_FPGA_AWG_CH2_CODE_MIN;
+}
+
+static uint16_t awg_vpp_code_max(ui_channel_t ch)
+{
+    return ch == UI_CH_1 ? UI_FPGA_AWG_CH1_CODE_MAX :
+                           UI_FPGA_AWG_CH2_CODE_MAX;
+}
+
+static float awg_vpp_from_code(ui_channel_t ch, uint16_t code)
+{
+    return awg_vpp_gain(ch) * (float)code + awg_vpp_offset(ch);
+}
+
+static uint16_t awg_vpp_to_code(ui_channel_t ch, float vpp)
+{
+    float code_f;
+    uint32_t code;
+    uint16_t min_code = awg_vpp_code_min(ch);
+    uint16_t max_code = awg_vpp_code_max(ch);
+
+    code_f = (vpp - awg_vpp_offset(ch)) / awg_vpp_gain(ch);
+    if (code_f < (float)min_code) return min_code;
+    if (code_f > (float)max_code) return max_code;
+
+    code = (uint32_t)(code_f + 0.5f);
+    if (code < min_code) code = min_code;
+    if (code > max_code) code = max_code;
+    return (uint16_t)code;
+}
+
+static bool awg_channel_effectively_enabled(ui_channel_t ch)
+{
+    return s_backend.awg_enabled[ch] && !s_backend.awg_vpp_muted[ch];
+}
+
 static HAL_StatusTypeDef write_awg_channel(ui_channel_t ch)
 {
     ad9708_bus_t bus;
@@ -284,7 +348,7 @@ static HAL_StatusTypeDef write_awg_channel(ui_channel_t ch)
     }
     s_backend.awg_ch = bus.axil;
 
-    if (!s_backend.awg_enabled[ch])
+    if (!awg_channel_effectively_enabled(ch))
     {
         uint32_t cfg_addr = ch == UI_CH_1 ? AC7100B_AD_DA_REG_DAC1_CFG :
                                             AC7100B_AD_DA_REG_DAC2_CFG;
@@ -306,6 +370,60 @@ static HAL_StatusTypeDef write_awg_channel(ui_channel_t ch)
         return HAL_ERROR;
     }
 
+    return HAL_OK;
+}
+
+static HAL_StatusTypeDef write_awg_vpp(ui_channel_t ch, float requested_vpp, float *actual)
+{
+    uint16_t code;
+    uint16_t next_code[UI_CH_COUNT];
+    bool old_muted;
+    float old_actual;
+    HAL_StatusTypeDef status;
+
+    if (requested_vpp <= 0.0f)
+    {
+        old_muted = s_backend.awg_vpp_muted[ch];
+        old_actual = s_backend.awg_vpp_actual[ch];
+        s_backend.awg_vpp_muted[ch] = true;
+        s_backend.awg_vpp_actual[ch] = 0.0f;
+        status = write_awg_channel(ch);
+        if (status != HAL_OK)
+        {
+            s_backend.awg_vpp_muted[ch] = old_muted;
+            s_backend.awg_vpp_actual[ch] = old_actual;
+            return status;
+        }
+        if (actual != NULL) *actual = 0.0f;
+        ui_backend_data_set_awg_param(ch, AWG_PARAM_VPP, 0.0f);
+        return HAL_OK;
+    }
+
+    code = awg_vpp_to_code(ch, requested_vpp);
+    next_code[UI_CH_1] = s_backend.awg_vpp_code[UI_CH_1];
+    next_code[UI_CH_2] = s_backend.awg_vpp_code[UI_CH_2];
+    next_code[ch] = code;
+
+    status = dac8562_set_codes_bus(s_backend.config.dac_bus,
+                                   next_code[UI_CH_1],
+                                   next_code[UI_CH_2]);
+    if (status != HAL_OK)
+    {
+        g_ui_fpga_backend_last_error = UI_FPGA_ERR_SPI;
+        return status;
+    }
+
+    s_backend.awg_vpp_code[ch] = code;
+    s_backend.awg_vpp_actual[ch] = awg_vpp_from_code(ch, code);
+    s_backend.awg_vpp_muted[ch] = false;
+
+    if (write_awg_channel(ch) != HAL_OK)
+    {
+        return HAL_ERROR;
+    }
+
+    if (actual != NULL) *actual = s_backend.awg_vpp_actual[ch];
+    ui_backend_data_set_awg_param(ch, AWG_PARAM_VPP, s_backend.awg_vpp_actual[ch]);
     return HAL_OK;
 }
 
@@ -333,8 +451,13 @@ static HAL_StatusTypeDef handle_awg_command(const ui_backend_cmd_t *cmd, float *
             s_backend.awg_freq_hz[ch] = (uint32_t)(hz + 0.5f);
             return write_awg_channel(ch);
         }
-        if (cmd->param_id == AWG_PARAM_VPP || cmd->param_id == AWG_PARAM_OFFSET)
+        if (cmd->param_id == AWG_PARAM_VPP)
         {
+            return write_awg_vpp(ch, cmd->value_f32, actual);
+        }
+        if (cmd->param_id == AWG_PARAM_OFFSET)
+        {
+            ui_backend_data_set_awg_param(ch, AWG_PARAM_OFFSET, cmd->value_f32);
             return HAL_OK;
         }
         g_ui_fpga_backend_last_error = UI_FPGA_ERR_UNSUPPORTED;
@@ -1701,6 +1824,9 @@ static void init_backend_state(void)
         s_backend.awg_freq_hz[ch] = UI_FPGA_AWG_DEFAULT_FREQ_HZ;
         s_backend.awg_wave[ch] = AWG_WAVE_SINE;
         s_backend.awg_enabled[ch] = true;
+        s_backend.awg_vpp_code[ch] = awg_vpp_code_min((ui_channel_t)ch);
+        s_backend.awg_vpp_actual[ch] = 0.0f;
+        s_backend.awg_vpp_muted[ch] = true;
     }
     s_backend.osc_trigger_cfg = build_trigger_cfg();
     s_backend.osc_trigger_source = OSC_TRIGGER_SOURCE_CH1;
