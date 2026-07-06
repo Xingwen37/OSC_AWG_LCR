@@ -443,13 +443,21 @@ static HAL_StatusTypeDef handle_awg_command(const ui_backend_cmd_t *cmd, float *
         if (cmd->param_id == AWG_PARAM_FREQ)
         {
             float hz = cmd->value_f32;
+            HAL_StatusTypeDef status;
             if (hz < 1.0f || hz > 50000000.0f)
             {
                 g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_ARG;
                 return HAL_ERROR;
             }
             s_backend.awg_freq_hz[ch] = (uint32_t)(hz + 0.5f);
-            return write_awg_channel(ch);
+            status = write_awg_channel(ch);
+            if (status == HAL_OK)
+            {
+                float actual_hz = (float)s_backend.awg_freq_hz[ch];
+                if (actual != NULL) *actual = actual_hz;
+                ui_backend_data_set_awg_param(ch, AWG_PARAM_FREQ, actual_hz);
+            }
+            return status;
         }
         if (cmd->param_id == AWG_PARAM_VPP)
         {
@@ -470,11 +478,25 @@ static HAL_StatusTypeDef handle_awg_command(const ui_backend_cmd_t *cmd, float *
             return HAL_ERROR;
         }
         s_backend.awg_wave[ch] = (awg_wave_type_t)cmd->value_u32;
-        return write_awg_channel(ch);
+        {
+            HAL_StatusTypeDef status = write_awg_channel(ch);
+            if (status == HAL_OK)
+            {
+                ui_backend_data_set_awg_wave_type(ch, s_backend.awg_wave[ch]);
+            }
+            return status;
+        }
 
     case UI_BACKEND_CMD_AWG_SET_CHANNEL_ENABLED:
         s_backend.awg_enabled[ch] = cmd->value_u32 != 0UL;
-        return write_awg_channel(ch);
+        {
+            HAL_StatusTypeDef status = write_awg_channel(ch);
+            if (status == HAL_OK)
+            {
+                ui_backend_data_set_awg_channel_enabled(ch, s_backend.awg_enabled[ch]);
+            }
+            return status;
+        }
 
     default:
         g_ui_fpga_backend_last_error = UI_FPGA_ERR_INVALID_CMD;
