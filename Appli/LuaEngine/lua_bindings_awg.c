@@ -7,6 +7,11 @@
 #include "bridge/ui_backend_cmd.h"
 #include "common/ui_awg_meta.h"
 #include "lauxlib.h"
+#include "lua_engine.h"
+#include "lua_time.h"
+#include "tx_api.h"
+
+#define LUA_AWG_WAIT_POLL_MS 10U
 
 static int lua_awg_push_result(lua_State *L, ui_backend_result_t result, uint32_t seq)
 {
@@ -29,6 +34,44 @@ static int lua_awg_push_error(lua_State *L, const char *message)
     lua_setfield(L, -2, "seq");
     lua_pushstring(L, message);
     lua_setfield(L, -2, "error");
+    return 1;
+}
+
+static const char *lua_awg_status_state_text(ui_backend_cmd_state_t state)
+{
+    switch (state) {
+    case UI_BACKEND_CMD_IDLE:
+        return "idle";
+    case UI_BACKEND_CMD_PENDING:
+        return "pending";
+    case UI_BACKEND_CMD_ACKED:
+        return "acked";
+    case UI_BACKEND_CMD_REJECTED:
+        return "rejected";
+    case UI_BACKEND_CMD_TIMED_OUT:
+        return "timeout";
+    default:
+        return "unknown";
+    }
+}
+
+static int lua_awg_push_status(lua_State *L, const ui_backend_cmd_status_t *status)
+{
+    lua_createtable(L, 0, 7);
+    lua_pushboolean(L, status->state == UI_BACKEND_CMD_ACKED);
+    lua_setfield(L, -2, "ok");
+    lua_pushinteger(L, (lua_Integer)status->seq);
+    lua_setfield(L, -2, "seq");
+    lua_pushstring(L, lua_awg_status_state_text(status->state));
+    lua_setfield(L, -2, "state");
+    lua_pushinteger(L, (lua_Integer)status->result);
+    lua_setfield(L, -2, "result");
+    lua_pushinteger(L, (lua_Integer)status->backend_code);
+    lua_setfield(L, -2, "backend_code");
+    lua_pushnumber(L, (lua_Number)status->actual_value);
+    lua_setfield(L, -2, "actual_value");
+    lua_pushinteger(L, (lua_Integer)status->updated_ms);
+    lua_setfield(L, -2, "updated_ms");
     return 1;
 }
 
@@ -163,6 +206,47 @@ static int lua_awg_output(lua_State *L)
     return lua_awg_push_result(L, result, seq);
 }
 
+static int lua_awg_status(lua_State *L)
+{
+    uint32_t seq = (uint32_t)luaL_checkinteger(L, 1);
+    ui_backend_cmd_status_t status;
+
+    if (!ui_backend_cmd_status(seq, &status)) {
+        return lua_awg_push_error(L, "AWG seq not found");
+    }
+    return lua_awg_push_status(L, &status);
+}
+
+static int lua_awg_wait(lua_State *L)
+{
+    uint32_t seq = (uint32_t)luaL_checkinteger(L, 1);
+    uint32_t timeout_ms = (uint32_t)luaL_optinteger(L, 2, 1000);
+    uint32_t start_ms = lua_time_ms();
+    ui_backend_cmd_status_t status;
+
+    while (1) {
+        (void)lua_engine_raise_if_timed_out(L);
+
+        if (!ui_backend_cmd_status(seq, &status)) {
+            return lua_awg_push_error(L, "AWG seq not found");
+        }
+
+        if (status.state != UI_BACKEND_CMD_PENDING) {
+            return lua_awg_push_status(L, &status);
+        }
+
+        if ((timeout_ms == 0U) || ((lua_time_ms() - start_ms) >= timeout_ms)) {
+            (void)ui_backend_cmd_reject(seq, UI_BACKEND_ERR_TIMEOUT, 0);
+            if (!ui_backend_cmd_status(seq, &status)) {
+                return lua_awg_push_error(L, "AWG seq not found after timeout");
+            }
+            return lua_awg_push_status(L, &status);
+        }
+
+        tx_thread_sleep(LUA_AWG_WAIT_POLL_MS);
+    }
+}
+
 void lua_bindings_awg_register(lua_State *L)
 {
     static const luaL_Reg awg_funcs[] = {
@@ -171,6 +255,8 @@ void lua_bindings_awg_register(lua_State *L)
         {"set_offset", lua_awg_set_offset},
         {"set_wave", lua_awg_set_wave},
         {"output", lua_awg_output},
+        {"status", lua_awg_status},
+        {"wait", lua_awg_wait},
         {NULL, NULL},
     };
 

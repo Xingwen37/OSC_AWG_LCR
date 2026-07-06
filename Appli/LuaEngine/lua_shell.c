@@ -2,17 +2,25 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "ff.h"
+#include "fs_sdnand.h"
 #include "lua_engine.h"
+#include "lua_script_paths.h"
 #include "lua_service.h"
 #include "uart.h"
 #include "usart.h"
 
-#define LUA_SHELL_THREAD_STACK_SIZE  (2U * 1024U)
+#define LUA_SHELL_THREAD_STACK_SIZE  (4U * 1024U)
 #define LUA_SHELL_THREAD_PRIORITY    16U
 #define LUA_SHELL_LINE_SIZE          128U
-#define LUA_SHELL_RX_RING_SIZE       256U
+#define LUA_SHELL_RX_RING_SIZE       2048U
+#define LUA_SHELL_LOG_TAIL_DEFAULT   512U
+#define LUA_SHELL_CAT_MAX_BYTES      2048U
+#define LUA_SHELL_UPLOAD_CHUNK_SIZE  128U
+#define LUA_SHELL_UPLOAD_IDLE_LIMIT  10000U
 
 static TX_THREAD s_lua_shell_thread;
 static ULONG s_lua_shell_stack[LUA_SHELL_THREAD_STACK_SIZE / sizeof(ULONG)];
@@ -134,12 +142,35 @@ static void shell_print_help(void)
 {
     shell_write("\r\nLua shell commands:\r\n");
     shell_write("  help\r\n");
-    shell_write("  lua run [path]\r\n");
+    shell_write("  lua run [path] [timeout=<ms>]\r\n");
+    shell_write("  lua put <path.lua> size=<bytes> crc=<hex> [force]\r\n");
+    shell_write("  lua roots\r\n");
+    shell_write("  lua config\r\n");
+    shell_write("  lua autorun on|off|status\r\n");
     shell_write("  lua stop\r\n");
     shell_write("  lua status\r\n");
     shell_write("  lua heap\r\n");
-    shell_write("  lua log\r\n");
+    shell_write("  lua log [tail [n]|clear|stats]\r\n");
+    shell_write("  lua history\r\n");
+    shell_write("  lua ls [path]\r\n");
+    shell_write("  lua cat <path>\r\n");
+    shell_write("  lua stat <path>\r\n");
+    shell_write("  lua mkdir <path>\r\n");
+    shell_write("  lua rm <path>\r\n");
     shell_write("  lua selftest\r\n");
+}
+
+static void shell_print_config(void)
+{
+    lua_config_t config;
+    lua_service_get_config(&config);
+
+    shell_printf("\r\nconfig=%s path=%s\r\n", lua_config_status_text(config.status), LUA_CONFIG_PATH);
+    shell_printf("autorun=%s\r\n", config.autorun ? "on" : "off");
+    shell_printf("default_script=%s\r\n", config.default_script);
+    shell_printf("timeout_ms=%lu\r\n", (unsigned long)config.timeout_ms);
+    shell_printf("log_level=%s\r\n", config.log_level);
+    shell_printf("error=%s\r\n", config.error[0] ? config.error : "(none)");
 }
 
 static void shell_print_status(void)
@@ -162,6 +193,29 @@ static void shell_print_status(void)
                  (unsigned long)stats.log_dropped);
 }
 
+static void shell_process_autorun_command(char *args)
+{
+    args = trim_left(args);
+    trim_right(args);
+
+    if (strcmp(args, "status") == 0) {
+        shell_print_config();
+        return;
+    }
+
+    if ((strcmp(args, "on") == 0) || (strcmp(args, "off") == 0)) {
+        FRESULT res = lua_service_set_autorun(strcmp(args, "on") == 0);
+        if (res == FR_OK) {
+            shell_printf("\r\nlua autorun %s: OK\r\n", args);
+        } else {
+            shell_printf("\r\nlua autorun %s failed: %u\r\n", args, (unsigned)res);
+        }
+        return;
+    }
+
+    shell_write("\r\nusage: lua autorun on|off|status\r\n");
+}
+
 static void shell_print_heap(void)
 {
     lua_engine_stats_t stats;
@@ -172,10 +226,13 @@ static void shell_print_heap(void)
                  (unsigned long)stats.heap_max_used);
 }
 
-static void shell_print_log(void)
+static void shell_print_log_tail(uint32_t requested)
 {
     uint32_t write_pos = g_lua_log_write_pos;
     uint32_t count = (write_pos < LUA_ENGINE_LOG_RING_SIZE) ? write_pos : LUA_ENGINE_LOG_RING_SIZE;
+    if ((requested > 0U) && (requested < count)) {
+        count = requested;
+    }
     uint32_t start = write_pos - count;
     char chunk[65];
     uint32_t chunk_len = 0U;
@@ -197,12 +254,592 @@ static void shell_print_log(void)
     shell_write("\r\n--- end ---\r\n");
 }
 
+static void shell_print_log_stats(void)
+{
+    lua_engine_log_stats_t stats;
+    lua_engine_get_log_stats(&stats);
+    shell_printf("\r\nlog write=%lu dropped=%lu capacity=%lu\r\n",
+                 (unsigned long)stats.write_pos,
+                 (unsigned long)stats.dropped,
+                 (unsigned long)stats.capacity);
+}
+
+static uint32_t parse_u32_or_default(const char *text, uint32_t default_value)
+{
+    if ((text == NULL) || (text[0] == '\0')) {
+        return default_value;
+    }
+
+    char *end = NULL;
+    unsigned long value = strtoul(text, &end, 10);
+    if ((end == text) || ((end != NULL) && (*trim_left(end) != '\0'))) {
+        return default_value;
+    }
+    return (uint32_t)value;
+}
+
+static int parse_key_u32(const char *args, const char *key, uint32_t *value)
+{
+    const char *pos = strstr(args, key);
+    char *end = NULL;
+
+    if ((pos == NULL) || (value == NULL)) {
+        return 0;
+    }
+
+    pos += strlen(key);
+    unsigned long parsed = strtoul(pos, &end, 0);
+    if (end == pos) {
+        return 0;
+    }
+
+    *value = (uint32_t)parsed;
+    return 1;
+}
+
+static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t len)
+{
+    for (uint32_t i = 0U; i < len; i++) {
+        crc ^= data[i];
+        for (uint32_t bit = 0U; bit < 8U; bit++) {
+            crc = (crc >> 1U) ^ ((crc & 1U) ? 0xEDB88320UL : 0U);
+        }
+    }
+    return crc;
+}
+
+static int lua_is_busy_for_upload(void)
+{
+    lua_engine_stats_t stats;
+    lua_service_get_stats(&stats);
+    return (stats.status == LUA_ENGINE_STATUS_LOADING) || (stats.status == LUA_ENGINE_STATUS_RUNNING);
+}
+
+static int path_is_script_root(const char *path)
+{
+    for (uint32_t i = 0U; i < lua_script_root_count(); i++) {
+        if (strcmp(path, lua_script_root_at(i)) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void shell_print_roots(void)
+{
+    shell_write("\r\nlua script roots:\r\n");
+    for (uint32_t i = 0U; i < lua_script_root_count(); i++) {
+        shell_printf("  %s\r\n", lua_script_root_at(i));
+    }
+}
+
+static FRESULT ensure_parent_dirs(const char *path)
+{
+    char scratch[LUA_SCRIPT_PATH_SIZE];
+    size_t len;
+
+    if ((path == NULL) || (snprintf(scratch, sizeof(scratch), "%s", path) >= (int)sizeof(scratch))) {
+        return FR_INVALID_PARAMETER;
+    }
+
+    len = strlen(scratch);
+    for (size_t i = 3U; i < len; i++) {
+        if (scratch[i] != '/') {
+            continue;
+        }
+        scratch[i] = '\0';
+        FRESULT res = f_mkdir(scratch);
+        if ((res != FR_OK) && (res != FR_EXIST)) {
+            scratch[i] = '/';
+            return res;
+        }
+        scratch[i] = '/';
+    }
+
+    return FR_OK;
+}
+
+static int read_upload_bytes(uint8_t *buffer, uint32_t len)
+{
+    uint32_t got = 0U;
+    uint32_t idle_ticks = 0U;
+    uint8_t ch;
+
+    while (got < len) {
+        if (shell_read_char(&ch) != 0) {
+            buffer[got++] = ch;
+            idle_ticks = 0U;
+            continue;
+        }
+
+        tx_thread_sleep(1U);
+        idle_ticks++;
+        if (idle_ticks > LUA_SHELL_UPLOAD_IDLE_LIMIT) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+static int discard_upload_line_tail(void)
+{
+    uint8_t ch;
+
+    while (shell_read_char(&ch) != 0) {
+        if ((ch != '\r') && (ch != '\n')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void shell_process_log_command(char *args)
+{
+    args = trim_left(args);
+    trim_right(args);
+
+    if (args[0] == '\0') {
+        shell_print_log_tail(LUA_SHELL_LOG_TAIL_DEFAULT);
+    } else if (strcmp(args, "clear") == 0) {
+        lua_engine_log_clear();
+        shell_write("\r\nlua log cleared\r\n");
+    } else if (strcmp(args, "stats") == 0) {
+        shell_print_log_stats();
+    } else if ((strcmp(args, "tail") == 0) || (strncmp(args, "tail ", 5) == 0)) {
+        shell_print_log_tail(parse_u32_or_default(trim_left(args + 4), LUA_SHELL_LOG_TAIL_DEFAULT));
+    } else {
+        shell_write("\r\nunknown lua log command\r\n");
+    }
+}
+
+static int build_lua_fs_path(const char *input, char *out, size_t out_size, int allow_empty)
+{
+    return lua_script_path_normalize_dir(input, out, out_size, allow_empty);
+}
+
+static int build_lua_script_path(const char *input, char *out, size_t out_size)
+{
+    return lua_script_path_normalize_file(input, out, out_size);
+}
+
+static void shell_lua_ls(char *args)
+{
+    char path[LUA_SCRIPT_PATH_SIZE];
+    DIR dir;
+    FILINFO info;
+    FRESULT res;
+
+    trim_right(args);
+    if (!build_lua_fs_path(args, path, sizeof(path), 1)) {
+        shell_write("\r\ninvalid lua path\r\n");
+        return;
+    }
+
+    res = fs_sdnand_mount(1);
+    if (res != FR_OK) {
+        shell_printf("\r\nmount failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    res = f_opendir(&dir, path);
+    if (res != FR_OK) {
+        shell_printf("\r\nls failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    shell_printf("\r\n%s\r\n", path);
+    while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != '\0') {
+        shell_printf("%c %10lu %s\r\n",
+                     ((info.fattrib & AM_DIR) != 0U) ? 'd' : '-',
+                     (unsigned long)info.fsize,
+                     info.fname);
+    }
+    (void)f_closedir(&dir);
+}
+
+static void shell_lua_cat(char *args)
+{
+    char path[LUA_SCRIPT_PATH_SIZE];
+    FIL file;
+    char buffer[129];
+    UINT bytes_read;
+    uint32_t total = 0U;
+    FRESULT res;
+
+    trim_right(args);
+    if (!build_lua_fs_path(args, path, sizeof(path), 0)) {
+        shell_write("\r\ninvalid lua path\r\n");
+        return;
+    }
+
+    res = fs_sdnand_mount(1);
+    if (res != FR_OK) {
+        shell_printf("\r\nmount failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    res = f_open(&file, path, FA_READ | FA_OPEN_EXISTING);
+    if (res != FR_OK) {
+        shell_printf("\r\ncat failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    shell_printf("\r\n--- %s ---\r\n", path);
+    do {
+        uint32_t remaining = LUA_SHELL_CAT_MAX_BYTES - total;
+        UINT want = (remaining > (sizeof(buffer) - 1U)) ? (UINT)(sizeof(buffer) - 1U) : (UINT)remaining;
+        if (want == 0U) {
+            break;
+        }
+        res = f_read(&file, buffer, want, &bytes_read);
+        if ((res != FR_OK) || (bytes_read == 0U)) {
+            break;
+        }
+        buffer[bytes_read] = '\0';
+        shell_write(buffer);
+        total += bytes_read;
+    } while (total < LUA_SHELL_CAT_MAX_BYTES);
+    (void)f_close(&file);
+
+    if (total >= LUA_SHELL_CAT_MAX_BYTES) {
+        shell_write("\r\n--- truncated ---");
+    }
+    shell_write("\r\n--- end ---\r\n");
+}
+
+static void shell_lua_stat(char *args)
+{
+    char path[LUA_SCRIPT_PATH_SIZE];
+    FILINFO info;
+    FRESULT res;
+
+    trim_right(args);
+    if (!build_lua_fs_path(args, path, sizeof(path), 0) || path_is_script_root(path)) {
+        shell_write("\r\ninvalid lua path\r\n");
+        return;
+    }
+
+    res = fs_sdnand_mount(1);
+    if (res != FR_OK) {
+        shell_printf("\r\nmount failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    res = f_stat(path, &info);
+    if (res != FR_OK) {
+        shell_printf("\r\nstat failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    shell_printf("\r\npath=%s\r\nsize=%lu\r\nattr=0x%02x\r\n",
+                 path,
+                 (unsigned long)info.fsize,
+                 (unsigned)info.fattrib);
+}
+
+static void shell_lua_mkdir(char *args)
+{
+    char path[LUA_SCRIPT_PATH_SIZE];
+    FRESULT res;
+
+    trim_right(args);
+    if (!build_lua_fs_path(args, path, sizeof(path), 0)) {
+        shell_write("\r\ninvalid lua path\r\n");
+        return;
+    }
+
+    res = fs_sdnand_mount(1);
+    if (res != FR_OK) {
+        shell_printf("\r\nmount failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    res = f_mkdir(path);
+    shell_printf("\r\nmkdir %s: %u\r\n", path, (unsigned)res);
+}
+
+static void shell_lua_rm(char *args)
+{
+    char path[LUA_SCRIPT_PATH_SIZE];
+    FILINFO info;
+    FRESULT res;
+
+    trim_right(args);
+    if (!build_lua_script_path(args, path, sizeof(path))) {
+        shell_write("\r\ninvalid lua path\r\n");
+        return;
+    }
+
+    res = fs_sdnand_mount(1);
+    if (res != FR_OK) {
+        shell_printf("\r\nmount failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    res = f_stat(path, &info);
+    if (res != FR_OK) {
+        shell_printf("\r\nrm stat failed: %u\r\n", (unsigned)res);
+        return;
+    }
+    if ((info.fattrib & AM_DIR) != 0U) {
+        shell_write("\r\nrm refuses directories\r\n");
+        return;
+    }
+
+    res = f_unlink(path);
+    shell_printf("\r\nrm %s: %u\r\n", path, (unsigned)res);
+}
+
+static int split_first_token(char *args, char **token, char **rest)
+{
+    args = trim_left(args);
+    if (args[0] == '\0') {
+        return 0;
+    }
+
+    *token = args;
+    while ((*args != '\0') && (*args != ' ') && (*args != '\t')) {
+        args++;
+    }
+    if (*args != '\0') {
+        *args = '\0';
+        args++;
+    }
+    *rest = trim_left(args);
+    return 1;
+}
+
+static int has_force_option(const char *args)
+{
+    const char *p = args;
+    while ((p != NULL) && (*p != '\0')) {
+        while ((*p == ' ') || (*p == '\t')) {
+            p++;
+        }
+        if (strncmp(p, "force", 5) == 0 && ((p[5] == '\0') || (p[5] == ' ') || (p[5] == '\t'))) {
+            return 1;
+        }
+        p = strchr(p, ' ');
+    }
+    return 0;
+}
+
+static void shell_lua_put(char *args)
+{
+    char *path_arg;
+    char *options;
+    char target[LUA_SCRIPT_PATH_SIZE];
+    char temp[LUA_SCRIPT_PATH_SIZE + 6U];
+    uint32_t size = 0U;
+    uint32_t expected_crc = 0U;
+    uint32_t actual_crc = 0xFFFFFFFFUL;
+    uint32_t written_total = 0U;
+    uint8_t buffer[LUA_SHELL_UPLOAD_CHUNK_SIZE];
+    FIL file;
+    FILINFO info;
+    FRESULT res;
+    int file_open = 0;
+    int force;
+    uint32_t overflow_start;
+
+    trim_right(args);
+    if (!split_first_token(args, &path_arg, &options) ||
+        !build_lua_script_path(path_arg, target, sizeof(target)) ||
+        !parse_key_u32(options, "size=", &size) ||
+        !parse_key_u32(options, "crc=", &expected_crc) ||
+        (size == 0U) ||
+        (size > LUA_SCRIPT_UPLOAD_MAX_SIZE)) {
+        shell_write("\r\nusage: lua put <path.lua> size=<bytes> crc=<hex> [force]\r\n");
+        return;
+    }
+
+    force = has_force_option(options);
+    if (lua_is_busy_for_upload()) {
+        shell_write("\r\nlua put refused: runtime busy\r\n");
+        return;
+    }
+
+    if (snprintf(temp, sizeof(temp), "%s.part", target) >= (int)sizeof(temp)) {
+        shell_write("\r\nlua put failed: path too long\r\n");
+        return;
+    }
+
+    res = fs_sdnand_mount(1);
+    if (res != FR_OK) {
+        shell_printf("\r\nmount failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    res = ensure_parent_dirs(target);
+    if (res != FR_OK) {
+        shell_printf("\r\nmkdir parent failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    res = f_stat(target, &info);
+    if (res == FR_OK) {
+        if ((info.fattrib & AM_DIR) != 0U) {
+            shell_write("\r\nlua put refused: target is directory\r\n");
+            return;
+        }
+        if (!force) {
+            shell_write("\r\nlua put refused: target exists, use force\r\n");
+            return;
+        }
+    } else if ((res != FR_NO_FILE) && (res != FR_NO_PATH)) {
+        shell_printf("\r\nstat failed: %u\r\n", (unsigned)res);
+        return;
+    }
+
+    (void)f_unlink(temp);
+    res = f_open(&file, temp, FA_CREATE_ALWAYS | FA_WRITE);
+    if (res != FR_OK) {
+        shell_printf("\r\nopen temp failed: %u\r\n", (unsigned)res);
+        return;
+    }
+    file_open = 1;
+
+    overflow_start = g_lua_shell_rx_overflow_count;
+    if (!discard_upload_line_tail()) {
+        shell_write("\r\nlua put failed: unexpected buffered input\r\n");
+        goto fail;
+    }
+    shell_printf("\r\nREADY chunk=%u size=%lu\r\n",
+                 (unsigned)LUA_SHELL_UPLOAD_CHUNK_SIZE,
+                 (unsigned long)size);
+
+    while (written_total < size) {
+        uint32_t remaining = size - written_total;
+        uint32_t want = (remaining > LUA_SHELL_UPLOAD_CHUNK_SIZE) ? LUA_SHELL_UPLOAD_CHUNK_SIZE : remaining;
+        UINT bytes_written = 0U;
+
+        if (!read_upload_bytes(buffer, want)) {
+            shell_write("\r\nlua put failed: upload timeout\r\n");
+            goto fail;
+        }
+        if (g_lua_shell_rx_overflow_count != overflow_start) {
+            shell_write("\r\nlua put failed: rx overflow\r\n");
+            goto fail;
+        }
+
+        actual_crc = crc32_update(actual_crc, buffer, want);
+        res = f_write(&file, buffer, (UINT)want, &bytes_written);
+        if ((res != FR_OK) || (bytes_written != (UINT)want)) {
+            shell_printf("\r\nwrite failed: %u\r\n", (unsigned)res);
+            goto fail;
+        }
+
+        written_total += want;
+        if (written_total < size) {
+            uint32_t next = size - written_total;
+            if (next > LUA_SHELL_UPLOAD_CHUNK_SIZE) {
+                next = LUA_SHELL_UPLOAD_CHUNK_SIZE;
+            }
+            shell_printf("NEXT offset=%lu chunk=%lu\r\n",
+                         (unsigned long)written_total,
+                         (unsigned long)next);
+        }
+    }
+
+    actual_crc ^= 0xFFFFFFFFUL;
+    res = f_close(&file);
+    file_open = 0;
+    if (res != FR_OK) {
+        shell_printf("\r\nclose failed: %u\r\n", (unsigned)res);
+        goto fail_closed;
+    }
+
+    if (actual_crc != expected_crc) {
+        shell_printf("\r\nCRC_ERROR expected=%08lx actual=%08lx\r\n",
+                     (unsigned long)expected_crc,
+                     (unsigned long)actual_crc);
+        goto fail_closed;
+    }
+
+    if (force) {
+        (void)f_unlink(target);
+    }
+    res = f_rename(temp, target);
+    if (res != FR_OK) {
+        shell_printf("\r\nrename failed: %u\r\n", (unsigned)res);
+        goto fail_closed;
+    }
+
+    shell_printf("OK path=%s size=%lu crc=%08lx\r\n",
+                 target,
+                 (unsigned long)size,
+                 (unsigned long)actual_crc);
+    return;
+
+fail:
+    if (file_open) {
+        (void)f_close(&file);
+    }
+fail_closed:
+    (void)f_unlink(temp);
+}
+
+static void shell_print_history(void)
+{
+    lua_engine_history_record_t record;
+    uint32_t count = lua_service_get_history_count();
+
+    shell_write("\r\nseq status elapsed start heap source error\r\n");
+    for (uint32_t i = 0U; i < count; i++) {
+        if (lua_service_get_history(i, &record) == 0) {
+            continue;
+        }
+        shell_printf("%lu %s %lums %lu %lu %s %s\r\n",
+                     (unsigned long)record.sequence,
+                     lua_engine_status_text(record.status),
+                     (unsigned long)record.elapsed_ms,
+                     (unsigned long)record.start_ms,
+                     (unsigned long)record.heap_max_used,
+                     record.source_path,
+                     record.error[0] ? record.error : "-");
+    }
+}
+
 static void shell_run_script(char *path)
 {
+    uint32_t timeout_ms = 0U;
+    char *token;
+    char normalized_path[LUA_SCRIPT_PATH_SIZE];
+    char selected_path[LUA_SCRIPT_PATH_SIZE];
+
     path = trim_left(path);
     trim_right(path);
 
-    UINT status = (path[0] == '\0') ? lua_service_run_default_file() : lua_service_run_file(path);
+    token = strstr(path, " timeout=");
+    if (token != NULL) {
+        *token = '\0';
+        timeout_ms = parse_u32_or_default(token + 9, 0U);
+        trim_right(path);
+    } else if (strncmp(path, "timeout=", 8) == 0) {
+        timeout_ms = parse_u32_or_default(path + 8, 0U);
+        path[0] = '\0';
+    }
+
+    if (path[0] != '\0') {
+        if (!build_lua_script_path(path, normalized_path, sizeof(normalized_path))) {
+            shell_write("\r\ninvalid lua path\r\n");
+            return;
+        }
+        path = normalized_path;
+    }
+
+    if (path[0] == '\0') {
+        lua_config_t config;
+        lua_service_get_config(&config);
+        if (snprintf(selected_path, sizeof(selected_path), "%s", config.default_script) >= (int)sizeof(selected_path)) {
+            shell_write("\r\nconfigured path too long\r\n");
+            return;
+        }
+        path = selected_path;
+    }
+
+    UINT status = lua_service_run_file_ex(path, timeout_ms);
     shell_printf("\r\nlua run: %s (%u)\r\n", tx_status_text(status), (unsigned)status);
 }
 
@@ -213,6 +850,14 @@ static void shell_process_lua_command(char *args)
 
     if ((strcmp(args, "run") == 0) || (strncmp(args, "run ", 4) == 0)) {
         shell_run_script(args + 3);
+    } else if (strncmp(args, "put ", 4) == 0) {
+        shell_lua_put(args + 4);
+    } else if (strcmp(args, "roots") == 0) {
+        shell_print_roots();
+    } else if (strcmp(args, "config") == 0) {
+        shell_print_config();
+    } else if ((strcmp(args, "autorun") == 0) || (strncmp(args, "autorun ", 8) == 0)) {
+        shell_process_autorun_command(args + 7);
     } else if (strcmp(args, "stop") == 0) {
         lua_service_request_stop();
         shell_write("\r\nlua stop requested\r\n");
@@ -220,8 +865,20 @@ static void shell_process_lua_command(char *args)
         shell_print_status();
     } else if (strcmp(args, "heap") == 0) {
         shell_print_heap();
-    } else if (strcmp(args, "log") == 0) {
-        shell_print_log();
+    } else if ((strcmp(args, "log") == 0) || (strncmp(args, "log ", 4) == 0)) {
+        shell_process_log_command(args + 3);
+    } else if (strcmp(args, "history") == 0) {
+        shell_print_history();
+    } else if ((strcmp(args, "ls") == 0) || (strncmp(args, "ls ", 3) == 0)) {
+        shell_lua_ls(args + 2);
+    } else if (strncmp(args, "cat ", 4) == 0) {
+        shell_lua_cat(args + 4);
+    } else if (strncmp(args, "stat ", 5) == 0) {
+        shell_lua_stat(args + 5);
+    } else if (strncmp(args, "mkdir ", 6) == 0) {
+        shell_lua_mkdir(args + 6);
+    } else if (strncmp(args, "rm ", 3) == 0) {
+        shell_lua_rm(args + 3);
     } else if (strcmp(args, "selftest") == 0) {
         UINT status = lua_service_run_builtin_self_test();
         shell_printf("\r\nlua selftest: %s (%u)\r\n", tx_status_text(status), (unsigned)status);

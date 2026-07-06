@@ -9,8 +9,12 @@
 #include "lauxlib.h"
 #include "lua.h"
 #include "lua_bindings_awg.h"
+#include "lua_bindings_lcr.h"
 #include "lua_bindings_mcu.h"
+#include "lua_bindings_osc.h"
+#include "lua_bindings_script.h"
 #include "lua_heap.h"
+#include "lua_time.h"
 #include "lualib.h"
 
 #define LUA_ENGINE_HOOK_INSTRUCTION_COUNT 10000
@@ -37,6 +41,11 @@ typedef struct {
 
 static uint32_t s_hook_count;
 static volatile uint32_t s_stop_requested;
+static uint32_t s_run_start_ms;
+static uint32_t s_run_timeout_ms;
+static lua_engine_history_record_t s_lua_history[LUA_ENGINE_HISTORY_DEPTH];
+static uint32_t s_lua_history_write_pos;
+static uint32_t s_lua_history_count;
 
 static const char s_builtin_script[] =
     "print('Lua 5.4.8 startup script')\n"
@@ -47,6 +56,16 @@ static const char s_builtin_script[] =
     "  print('lua blink', i)\n"
     "  mcu.sleep_ms(250)\n"
     "end\n"
+    "local a = awg.set_freq(0, 1000)\n"
+    "print('awg.set_freq', a.ok, a.seq)\n"
+    "local as = awg.status(a.seq)\n"
+    "print('awg.status', as.state)\n"
+    "local aw = awg.wait(a.seq, 1)\n"
+    "print('awg.wait', aw.state)\n"
+    "local om = osc.measure(0, 'freq')\n"
+    "print('osc.measure', om.ok, om.value)\n"
+    "local lr = lcr.read()\n"
+    "print('lcr.read', lr.ok, lr.primary, lr.primary_value)\n"
     "led.set(0, true)\n"
     "led.set(1, false)\n"
     "print('Lua script done')\n";
@@ -84,6 +103,55 @@ static void copy_source_path(const char *path)
     copy_volatile_string(g_lua_source_path, sizeof(g_lua_source_path), path);
 }
 
+static void copy_error_summary(char *dst, size_t dst_size, const char *src)
+{
+    if ((dst == NULL) || (dst_size == 0U)) {
+        return;
+    }
+
+    if (src == NULL) {
+        src = "";
+    }
+
+    size_t len = 0U;
+    while ((src[len] != '\0') && (src[len] != '\r') && (src[len] != '\n') && (len < (dst_size - 1U))) {
+        dst[len] = src[len];
+        len++;
+    }
+    dst[len] = '\0';
+}
+
+static void begin_run_timing(uint32_t timeout_ms)
+{
+    lua_time_init();
+    s_run_start_ms = lua_time_ms();
+    s_run_timeout_ms = timeout_ms;
+}
+
+static uint32_t current_run_elapsed_ms(void)
+{
+    return lua_time_ms() - s_run_start_ms;
+}
+
+static void record_history(lua_engine_status_t status)
+{
+    lua_engine_history_record_t *record = &s_lua_history[s_lua_history_write_pos % LUA_ENGINE_HISTORY_DEPTH];
+
+    record->sequence = g_lua_run_count + 1U;
+    record->status = status;
+    record->start_ms = s_run_start_ms;
+    record->elapsed_ms = current_run_elapsed_ms();
+    record->heap_max_used = g_lua_heap_max_used;
+    copy_string(record->source_path, sizeof(record->source_path), (const char *)g_lua_source_path);
+    copy_error_summary(record->error, sizeof(record->error), (const char *)g_lua_last_error);
+
+    s_lua_history_write_pos++;
+    if (s_lua_history_count < LUA_ENGINE_HISTORY_DEPTH) {
+        s_lua_history_count++;
+    }
+    g_lua_run_count++;
+}
+
 static int lua_traceback(lua_State *L)
 {
     const char *msg = lua_tostring(L, 1);
@@ -111,6 +179,8 @@ static void lua_timeout_hook(lua_State *L, lua_Debug *ar)
         g_lua_status = LUA_ENGINE_STATUS_TIMEOUT;
         luaL_error(L, "Lua instruction budget exceeded");
     }
+
+    (void)lua_engine_raise_if_timed_out(L);
 }
 
 static void open_safe_libs(lua_State *L)
@@ -168,6 +238,33 @@ void lua_engine_log_write(const char *text, uint32_t len)
     }
 }
 
+void lua_engine_log_clear(void)
+{
+    g_lua_log_write_pos = 0U;
+    g_lua_log_dropped = 0U;
+    memset((void *)g_lua_log_ring, 0, sizeof(g_lua_log_ring));
+}
+
+void lua_engine_get_log_stats(lua_engine_log_stats_t *stats)
+{
+    if (stats == NULL) {
+        return;
+    }
+
+    stats->write_pos = g_lua_log_write_pos;
+    stats->dropped = g_lua_log_dropped;
+    stats->capacity = LUA_ENGINE_LOG_RING_SIZE;
+}
+
+int lua_engine_raise_if_timed_out(lua_State *L)
+{
+    if ((s_run_timeout_ms != 0U) && (current_run_elapsed_ms() >= s_run_timeout_ms)) {
+        g_lua_status = LUA_ENGINE_STATUS_TIMEOUT;
+        return luaL_error(L, "Lua wall-time timeout");
+    }
+    return 0;
+}
+
 void lua_engine_request_stop(void)
 {
     s_stop_requested = 1U;
@@ -194,6 +291,23 @@ void lua_engine_get_stats(lua_engine_stats_t *stats)
     copy_string(stats->last_error, sizeof(stats->last_error), (const char *)g_lua_last_error);
     copy_string(stats->last_output, sizeof(stats->last_output), (const char *)g_lua_last_output);
     copy_string(stats->source_path, sizeof(stats->source_path), (const char *)g_lua_source_path);
+}
+
+uint32_t lua_engine_get_history_count(void)
+{
+    return s_lua_history_count;
+}
+
+int lua_engine_get_history(uint32_t index, lua_engine_history_record_t *record)
+{
+    if ((record == NULL) || (index >= s_lua_history_count)) {
+        return 0;
+    }
+
+    uint32_t oldest = s_lua_history_write_pos - s_lua_history_count;
+    uint32_t pos = (oldest + index) % LUA_ENGINE_HISTORY_DEPTH;
+    *record = s_lua_history[pos];
+    return 1;
 }
 
 const char *lua_engine_status_text(lua_engine_status_t status)
@@ -244,6 +358,9 @@ static lua_State *create_prepared_state(void)
     open_safe_libs(L);
     lua_bindings_mcu_register(L);
     lua_bindings_awg_register(L);
+    lua_bindings_osc_register(L);
+    lua_bindings_lcr_register(L);
+    lua_bindings_script_register(L);
     lua_sethook(L, lua_timeout_hook, LUA_MASKCOUNT, LUA_ENGINE_HOOK_INSTRUCTION_COUNT);
 
     return L;
@@ -278,12 +395,13 @@ lua_engine_status_t lua_engine_run_builtin_script(void)
     int status;
 
     lua_engine_clear_stop_request();
+    begin_run_timing(0U);
     copy_source_path("builtin");
     g_lua_status = LUA_ENGINE_STATUS_LOADING;
 
     L = create_prepared_state();
     if (L == NULL) {
-        g_lua_run_count++;
+        record_history(g_lua_status);
         return g_lua_status;
     }
 
@@ -293,17 +411,22 @@ lua_engine_status_t lua_engine_run_builtin_script(void)
         copy_error(lua_tostring(L, -1));
         lua_close(L);
         lua_engine_refresh_heap_stats();
-        g_lua_run_count++;
+        record_history(g_lua_status);
         return g_lua_status;
     }
 
     g_lua_status = LUA_ENGINE_STATUS_RUNNING;
     (void)run_loaded_chunk(L);
-    g_lua_run_count++;
+    record_history(g_lua_status);
     return g_lua_status;
 }
 
 lua_engine_status_t lua_engine_run_file(const char *path)
+{
+    return lua_engine_run_file_ex(path, 0U);
+}
+
+lua_engine_status_t lua_engine_run_file_ex(const char *path, uint32_t timeout_ms)
 {
     lua_State *L;
     lua_file_reader_t reader;
@@ -316,6 +439,7 @@ lua_engine_status_t lua_engine_run_file(const char *path)
     }
 
     lua_engine_clear_stop_request();
+    begin_run_timing(timeout_ms);
     copy_source_path(path);
     g_lua_status = LUA_ENGINE_STATUS_LOADING;
 
@@ -323,8 +447,8 @@ lua_engine_status_t lua_engine_run_file(const char *path)
     if (fres != FR_OK) {
         g_lua_status = LUA_ENGINE_STATUS_FS_ERROR;
         copy_error("SD NAND mount failed");
-        g_lua_run_count++;
         lua_engine_refresh_heap_stats();
+        record_history(g_lua_status);
         return g_lua_status;
     }
 
@@ -333,15 +457,15 @@ lua_engine_status_t lua_engine_run_file(const char *path)
     if (reader.result != FR_OK) {
         g_lua_status = LUA_ENGINE_STATUS_FS_ERROR;
         copy_error("Lua script open failed");
-        g_lua_run_count++;
         lua_engine_refresh_heap_stats();
+        record_history(g_lua_status);
         return g_lua_status;
     }
 
     L = create_prepared_state();
     if (L == NULL) {
         (void)f_close(&reader.file);
-        g_lua_run_count++;
+        record_history(g_lua_status);
         return g_lua_status;
     }
 
@@ -355,12 +479,12 @@ lua_engine_status_t lua_engine_run_file(const char *path)
         copy_error((status != LUA_OK) ? lua_tostring(L, -1) : "Lua script read failed");
         lua_close(L);
         lua_engine_refresh_heap_stats();
-        g_lua_run_count++;
+        record_history(g_lua_status);
         return g_lua_status;
     }
 
     g_lua_status = LUA_ENGINE_STATUS_RUNNING;
     (void)run_loaded_chunk(L);
-    g_lua_run_count++;
+    record_history(g_lua_status);
     return g_lua_status;
 }

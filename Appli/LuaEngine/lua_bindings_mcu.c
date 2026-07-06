@@ -88,6 +88,7 @@ static int lua_mcu_sleep_ms(lua_State *L)
         ticks = 1UL;
     }
     tx_thread_sleep(ticks);
+    (void)lua_engine_raise_if_timed_out(L);
     return 0;
 }
 

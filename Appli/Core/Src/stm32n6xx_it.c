@@ -26,6 +26,7 @@
 #include "dma2d.h"
 #include "usart.h"
 #include "lua_shell.h"
+#include "lua_time.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -493,6 +494,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM3) {
         lv_tick_inc(1);
+    } else if (htim->Instance == TIM4) {
+        lua_time_tim4_period_elapsed_from_isr();
     } else if (htim->Instance == TIM7) {
         HAL_IncTick();
     }
