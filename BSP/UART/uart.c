@@ -19,6 +19,7 @@
  */
 
 #include "uart.h"
+#include "lua_shell.h"
 #if ESP8266_TCP_CONTROL_DEMO
 #include "esp8266_transport.h"
 #endif
@@ -62,6 +63,8 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == UART_UX)
     {
+        lua_shell_rx_byte_from_isr(g_rx_buffer[0]);
+
         if((g_uart_rx_sta & 0x8000) == 0)
         {
             if(g_uart_rx_sta & 0x4000)

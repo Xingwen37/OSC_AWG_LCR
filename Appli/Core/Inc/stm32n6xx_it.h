@@ -64,11 +64,14 @@ void GPDMA1_Channel4_IRQHandler(void);
 void GPDMA1_Channel5_IRQHandler(void);
 void GPDMA1_Channel6_IRQHandler(void);
 void GPDMA1_Channel7_IRQHandler(void);
+void GPDMA1_Channel8_IRQHandler(void);
 void TIM3_IRQHandler(void);
+void TIM4_IRQHandler(void);
 void SPI2_IRQHandler(void);
 void SPI3_IRQHandler(void);
 void SPI4_IRQHandler(void);
 void SPI5_IRQHandler(void);
+void USART1_IRQHandler(void);
 void USART2_IRQHandler(void);
 /* USER CODE BEGIN EFP */
 void GPDMA1_Channel8_IRQHandler(void);

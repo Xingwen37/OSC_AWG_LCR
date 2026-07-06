@@ -1,13 +1,17 @@
 #include "lua_engine.h"
 
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
+#include "ff.h"
+#include "fs_sdnand.h"
 #include "lauxlib.h"
 #include "lua.h"
-#include "lualib.h"
+#include "lua_bindings_awg.h"
 #include "lua_bindings_mcu.h"
 #include "lua_heap.h"
+#include "lualib.h"
 
 #define LUA_ENGINE_HOOK_INSTRUCTION_COUNT 10000
 #define LUA_ENGINE_MAX_HOOKS              2000U
@@ -17,10 +21,22 @@ volatile uint32_t g_lua_run_count;
 volatile uint32_t g_lua_heap_used;
 volatile uint32_t g_lua_heap_free;
 volatile uint32_t g_lua_heap_max_used;
+volatile uint32_t g_lua_log_write_pos;
+volatile uint32_t g_lua_log_dropped;
 volatile char g_lua_last_error[256];
 volatile char g_lua_last_output[256];
+volatile char g_lua_source_path[96];
+volatile char g_lua_log_ring[LUA_ENGINE_LOG_RING_SIZE];
+
+typedef struct {
+    FIL file;
+    FRESULT result;
+    UINT bytes_read;
+    char buffer[512];
+} lua_file_reader_t;
 
 static uint32_t s_hook_count;
+static volatile uint32_t s_stop_requested;
 
 static const char s_builtin_script[] =
     "print('Lua 5.4.8 startup script')\n"
@@ -35,17 +51,37 @@ static const char s_builtin_script[] =
     "led.set(1, false)\n"
     "print('Lua script done')\n";
 
+static void copy_string(char *dst, size_t dst_size, const char *src)
+{
+    if ((dst == NULL) || (dst_size == 0U)) {
+        return;
+    }
+
+    if (src == NULL) {
+        src = "";
+    }
+
+    size_t len = strlen(src);
+    if (len >= dst_size) {
+        len = dst_size - 1U;
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+static void copy_volatile_string(volatile char *dst, size_t dst_size, const char *src)
+{
+    copy_string((char *)dst, dst_size, src);
+}
+
 static void copy_error(const char *text)
 {
-    if (text == NULL) {
-        text = "unknown Lua error";
-    }
-    size_t len = strlen(text);
-    if (len >= sizeof(g_lua_last_error)) {
-        len = sizeof(g_lua_last_error) - 1U;
-    }
-    memcpy((void *)g_lua_last_error, text, len);
-    g_lua_last_error[len] = '\0';
+    copy_volatile_string(g_lua_last_error, sizeof(g_lua_last_error), (text != NULL) ? text : "unknown Lua error");
+}
+
+static void copy_source_path(const char *path)
+{
+    copy_volatile_string(g_lua_source_path, sizeof(g_lua_source_path), path);
 }
 
 static int lua_traceback(lua_State *L)
@@ -64,6 +100,12 @@ static int lua_traceback(lua_State *L)
 static void lua_timeout_hook(lua_State *L, lua_Debug *ar)
 {
     (void)ar;
+
+    if (s_stop_requested != 0U) {
+        g_lua_status = LUA_ENGINE_STATUS_STOPPED;
+        luaL_error(L, "Lua stop requested");
+    }
+
     s_hook_count++;
     if (s_hook_count > LUA_ENGINE_MAX_HOOKS) {
         g_lua_status = LUA_ENGINE_STATUS_TIMEOUT;
@@ -88,6 +130,21 @@ static void open_safe_libs(lua_State *L)
     lua_setglobal(L, "loadfile");
 }
 
+static const char *lua_file_reader(lua_State *L, void *data, size_t *size)
+{
+    (void)L;
+    lua_file_reader_t *reader = (lua_file_reader_t *)data;
+
+    reader->result = f_read(&reader->file, reader->buffer, sizeof(reader->buffer), &reader->bytes_read);
+    if ((reader->result != FR_OK) || (reader->bytes_read == 0U)) {
+        *size = 0U;
+        return NULL;
+    }
+
+    *size = (size_t)reader->bytes_read;
+    return reader->buffer;
+}
+
 void lua_engine_refresh_heap_stats(void)
 {
     g_lua_heap_used = (uint32_t)lua_heap_used();
@@ -95,12 +152,82 @@ void lua_engine_refresh_heap_stats(void)
     g_lua_heap_max_used = (uint32_t)lua_heap_max_used();
 }
 
-lua_engine_status_t lua_engine_run_builtin_script(void)
+void lua_engine_log_write(const char *text, uint32_t len)
+{
+    if ((text == NULL) || (len == 0U)) {
+        return;
+    }
+
+    for (uint32_t i = 0U; i < len; i++) {
+        uint32_t pos = g_lua_log_write_pos % LUA_ENGINE_LOG_RING_SIZE;
+        g_lua_log_ring[pos] = text[i];
+        g_lua_log_write_pos++;
+        if (g_lua_log_write_pos > LUA_ENGINE_LOG_RING_SIZE) {
+            g_lua_log_dropped++;
+        }
+    }
+}
+
+void lua_engine_request_stop(void)
+{
+    s_stop_requested = 1U;
+}
+
+void lua_engine_clear_stop_request(void)
+{
+    s_stop_requested = 0U;
+}
+
+void lua_engine_get_stats(lua_engine_stats_t *stats)
+{
+    if (stats == NULL) {
+        return;
+    }
+
+    stats->status = g_lua_status;
+    stats->run_count = g_lua_run_count;
+    stats->heap_used = g_lua_heap_used;
+    stats->heap_free = g_lua_heap_free;
+    stats->heap_max_used = g_lua_heap_max_used;
+    stats->log_write_pos = g_lua_log_write_pos;
+    stats->log_dropped = g_lua_log_dropped;
+    copy_string(stats->last_error, sizeof(stats->last_error), (const char *)g_lua_last_error);
+    copy_string(stats->last_output, sizeof(stats->last_output), (const char *)g_lua_last_output);
+    copy_string(stats->source_path, sizeof(stats->source_path), (const char *)g_lua_source_path);
+}
+
+const char *lua_engine_status_text(lua_engine_status_t status)
+{
+    switch (status) {
+    case LUA_ENGINE_STATUS_IDLE:
+        return "IDLE";
+    case LUA_ENGINE_STATUS_LOADING:
+        return "LOADING";
+    case LUA_ENGINE_STATUS_RUNNING:
+        return "RUNNING";
+    case LUA_ENGINE_STATUS_OK:
+        return "OK";
+    case LUA_ENGINE_STATUS_LOAD_ERROR:
+        return "LOAD_ERROR";
+    case LUA_ENGINE_STATUS_RUNTIME_ERROR:
+        return "RUNTIME_ERROR";
+    case LUA_ENGINE_STATUS_MEMORY_ERROR:
+        return "MEMORY_ERROR";
+    case LUA_ENGINE_STATUS_TIMEOUT:
+        return "TIMEOUT";
+    case LUA_ENGINE_STATUS_STOPPED:
+        return "STOPPED";
+    case LUA_ENGINE_STATUS_FS_ERROR:
+        return "FS_ERROR";
+    default:
+        return "UNKNOWN";
+    }
+}
+
+static lua_State *create_prepared_state(void)
 {
     lua_State *L;
-    int status;
 
-    g_lua_status = LUA_ENGINE_STATUS_RUNNING;
     g_lua_last_error[0] = '\0';
     g_lua_last_output[0] = '\0';
     s_hook_count = 0U;
@@ -111,27 +238,26 @@ lua_engine_status_t lua_engine_run_builtin_script(void)
         g_lua_status = LUA_ENGINE_STATUS_MEMORY_ERROR;
         copy_error("lua_newstate failed");
         lua_engine_refresh_heap_stats();
-        return g_lua_status;
+        return NULL;
     }
 
     open_safe_libs(L);
     lua_bindings_mcu_register(L);
+    lua_bindings_awg_register(L);
     lua_sethook(L, lua_timeout_hook, LUA_MASKCOUNT, LUA_ENGINE_HOOK_INSTRUCTION_COUNT);
 
-    status = luaL_loadbufferx(L, s_builtin_script, sizeof(s_builtin_script) - 1U, "builtin", "t");
-    if (status != LUA_OK) {
-        g_lua_status = LUA_ENGINE_STATUS_LOAD_ERROR;
-        copy_error(lua_tostring(L, -1));
-        lua_close(L);
-        lua_engine_refresh_heap_stats();
-        return g_lua_status;
-    }
+    return L;
+}
+
+static lua_engine_status_t run_loaded_chunk(lua_State *L)
+{
+    int status;
 
     lua_pushcfunction(L, lua_traceback);
     lua_insert(L, -2);
     status = lua_pcall(L, 0, 0, -2);
     if (status != LUA_OK) {
-        if (g_lua_status != LUA_ENGINE_STATUS_TIMEOUT) {
+        if ((g_lua_status != LUA_ENGINE_STATUS_TIMEOUT) && (g_lua_status != LUA_ENGINE_STATUS_STOPPED)) {
             g_lua_status = LUA_ENGINE_STATUS_RUNTIME_ERROR;
         }
         copy_error(lua_tostring(L, -1));
@@ -141,9 +267,100 @@ lua_engine_status_t lua_engine_run_builtin_script(void)
     }
 
     lua_close(L);
-    g_lua_run_count++;
     g_lua_status = LUA_ENGINE_STATUS_OK;
     lua_engine_refresh_heap_stats();
+    return g_lua_status;
+}
 
+lua_engine_status_t lua_engine_run_builtin_script(void)
+{
+    lua_State *L;
+    int status;
+
+    lua_engine_clear_stop_request();
+    copy_source_path("builtin");
+    g_lua_status = LUA_ENGINE_STATUS_LOADING;
+
+    L = create_prepared_state();
+    if (L == NULL) {
+        g_lua_run_count++;
+        return g_lua_status;
+    }
+
+    status = luaL_loadbufferx(L, s_builtin_script, sizeof(s_builtin_script) - 1U, "builtin", "t");
+    if (status != LUA_OK) {
+        g_lua_status = LUA_ENGINE_STATUS_LOAD_ERROR;
+        copy_error(lua_tostring(L, -1));
+        lua_close(L);
+        lua_engine_refresh_heap_stats();
+        g_lua_run_count++;
+        return g_lua_status;
+    }
+
+    g_lua_status = LUA_ENGINE_STATUS_RUNNING;
+    (void)run_loaded_chunk(L);
+    g_lua_run_count++;
+    return g_lua_status;
+}
+
+lua_engine_status_t lua_engine_run_file(const char *path)
+{
+    lua_State *L;
+    lua_file_reader_t reader;
+    int status;
+    char chunk_name[112];
+    FRESULT fres;
+
+    if ((path == NULL) || (path[0] == '\0')) {
+        path = LUA_ENGINE_DEFAULT_SCRIPT_PATH;
+    }
+
+    lua_engine_clear_stop_request();
+    copy_source_path(path);
+    g_lua_status = LUA_ENGINE_STATUS_LOADING;
+
+    fres = fs_sdnand_mount(1);
+    if (fres != FR_OK) {
+        g_lua_status = LUA_ENGINE_STATUS_FS_ERROR;
+        copy_error("SD NAND mount failed");
+        g_lua_run_count++;
+        lua_engine_refresh_heap_stats();
+        return g_lua_status;
+    }
+
+    memset(&reader, 0, sizeof(reader));
+    reader.result = f_open(&reader.file, path, FA_READ | FA_OPEN_EXISTING);
+    if (reader.result != FR_OK) {
+        g_lua_status = LUA_ENGINE_STATUS_FS_ERROR;
+        copy_error("Lua script open failed");
+        g_lua_run_count++;
+        lua_engine_refresh_heap_stats();
+        return g_lua_status;
+    }
+
+    L = create_prepared_state();
+    if (L == NULL) {
+        (void)f_close(&reader.file);
+        g_lua_run_count++;
+        return g_lua_status;
+    }
+
+    chunk_name[0] = '@';
+    copy_string(&chunk_name[1], sizeof(chunk_name) - 1U, path);
+    status = lua_load(L, lua_file_reader, &reader, chunk_name, "t");
+    (void)f_close(&reader.file);
+
+    if ((status != LUA_OK) || (reader.result != FR_OK)) {
+        g_lua_status = (reader.result == FR_OK) ? LUA_ENGINE_STATUS_LOAD_ERROR : LUA_ENGINE_STATUS_FS_ERROR;
+        copy_error((status != LUA_OK) ? lua_tostring(L, -1) : "Lua script read failed");
+        lua_close(L);
+        lua_engine_refresh_heap_stats();
+        g_lua_run_count++;
+        return g_lua_status;
+    }
+
+    g_lua_status = LUA_ENGINE_STATUS_RUNNING;
+    (void)run_loaded_chunk(L);
+    g_lua_run_count++;
     return g_lua_status;
 }

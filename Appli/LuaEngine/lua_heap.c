@@ -1,6 +1,7 @@
 #include "lua_heap.h"
 
 #include <stdint.h>
+#include <string.h>
 
 typedef void *lv_tlsf_t;
 extern lv_tlsf_t lv_tlsf_create_with_pool(void *mem, size_t bytes);
@@ -21,6 +22,7 @@ static size_t s_lua_heap_max_used;
 void lua_heap_init(void)
 {
     s_lua_heap_total = (size_t)(_lua_heap_end - _lua_heap_start);
+    memset(_lua_heap_start, 0, s_lua_heap_total);
     s_lua_tlsf = lv_tlsf_create_with_pool(_lua_heap_start, s_lua_heap_total);
     s_lua_heap_used = 0U;
     s_lua_heap_max_used = 0U;

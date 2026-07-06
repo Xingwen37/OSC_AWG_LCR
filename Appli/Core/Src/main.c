@@ -254,6 +254,7 @@ int main(void)
   MX_USART1_UART_Init();
   MX_I2C2_Init();
   MX_USART2_UART_Init();
+  MX_TIM4_Init();
   SystemIsolation_Config();
   /* USER CODE BEGIN 2 */
   /* Required in both boot modes:
@@ -512,10 +513,8 @@ void PeriphCommonClock_Config(void)
   {
     Error_Handler();
   }
-  /* set GPDMA1 channel 8 used by USART2 RX */
-  if ((handle_GPDMA1_Channel8.Instance != NULL) &&
-      (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel8,
-       DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC) != HAL_OK))
+  /* set GPDMA1 channel 8 used by USART2 */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel8,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
   {
     Error_Handler();
   }

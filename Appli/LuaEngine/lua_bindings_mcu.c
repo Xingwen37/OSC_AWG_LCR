@@ -5,12 +5,11 @@
 #include <string.h>
 
 #include "lauxlib.h"
+#include "lua_engine.h"
 #include "lualib.h"
 #include "led.h"
 #include "tx_api.h"
 #include "usart.h"
-
-extern volatile char g_lua_last_output[256];
 
 static void lua_uart_write(const char *text, size_t len)
 {
@@ -21,6 +20,7 @@ static void lua_uart_write(const char *text, size_t len)
     size_t copy_len = (len < (sizeof(g_lua_last_output) - 1U)) ? len : (sizeof(g_lua_last_output) - 1U);
     memcpy((void *)g_lua_last_output, text, copy_len);
     g_lua_last_output[copy_len] = '\0';
+    lua_engine_log_write(text, (uint32_t)len);
 
     if (len > 0xFFFFU) {
         len = 0xFFFFU;
