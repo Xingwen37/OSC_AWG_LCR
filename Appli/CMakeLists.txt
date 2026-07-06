@@ -309,6 +309,43 @@ file(GLOB FATFS_APP_SOURCES CONFIGURE_DEPENDS
 file(GLOB FILESYSTEM_SOURCES CONFIGURE_DEPENDS
      "${FILESYSTEM_DIR}/*.c")
 
+# Lua 5.4.8 - official upstream source vendored under vendor/lua-5.4.8.
+# Build only the interpreter core plus the small standard-library subset that
+# LuaEngine registers manually; do not compile the standalone lua/luac tools or
+# linit.c, because the firmware owns the exposed library surface.
+set(LUA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/lua-5.4.8")
+set(LUA_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/LuaEngine")
+set(LUA_SOURCES
+    ${LUA_ROOT}/src/lapi.c
+    ${LUA_ROOT}/src/lauxlib.c
+    ${LUA_ROOT}/src/lbaselib.c
+    ${LUA_ROOT}/src/lcode.c
+    ${LUA_ROOT}/src/lcorolib.c
+    ${LUA_ROOT}/src/lctype.c
+    ${LUA_ROOT}/src/ldebug.c
+    ${LUA_ROOT}/src/ldo.c
+    ${LUA_ROOT}/src/ldump.c
+    ${LUA_ROOT}/src/lfunc.c
+    ${LUA_ROOT}/src/lgc.c
+    ${LUA_ROOT}/src/llex.c
+    ${LUA_ROOT}/src/lmem.c
+    ${LUA_ROOT}/src/lobject.c
+    ${LUA_ROOT}/src/lopcodes.c
+    ${LUA_ROOT}/src/lparser.c
+    ${LUA_ROOT}/src/lstate.c
+    ${LUA_ROOT}/src/lstring.c
+    ${LUA_ROOT}/src/lstrlib.c
+    ${LUA_ROOT}/src/ltable.c
+    ${LUA_ROOT}/src/ltablib.c
+    ${LUA_ROOT}/src/ltm.c
+    ${LUA_ROOT}/src/lundump.c
+    ${LUA_ROOT}/src/lvm.c
+    ${LUA_ROOT}/src/lzio.c
+)
+file(GLOB LUA_ENGINE_SOURCES CONFIGURE_DEPENDS "${LUA_ENGINE_DIR}/*.c")
+set_source_files_properties(${LUA_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-Os")
+
 # ThreadX - middleware is vendored under the project root, while project-specific
 # startup/config/app glue lives under Appli/ThreadX and Appli/AZURE_RTOS.
 # SysTick is owned by ThreadX; HAL tick is moved to TIM7 in
@@ -348,6 +385,8 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${FILESYSTEM_DIR}
     ${FATFS_APP_DIR}
     ${FATFS_ROOT}/FatFs/source
+    ${LUA_ROOT}/src
+    ${LUA_ENGINE_DIR}
     ${LVGL_COMPAT_DIR}
     ${BSP_INCLUDE_DIRS}
     ${LVGL_CONF}
@@ -382,6 +421,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${FATFS_CORE_SOURCES}
     ${FATFS_APP_SOURCES}
     ${FILESYSTEM_SOURCES}
+    ${LUA_SOURCES}
+    ${LUA_ENGINE_SOURCES}
     ${THREADX_SOURCES}
     ${USER_UI_SOURCES}
     ${ARM2D_SOURCES}

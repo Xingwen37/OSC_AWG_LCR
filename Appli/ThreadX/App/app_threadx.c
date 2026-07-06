@@ -5,6 +5,7 @@
 #include "bridge/ui_fpga_backend.h"
 #include "lvgl.h"
 #include "esp8266_tcp_control_demo.h"
+#include "lua_service.h"
 #include "usart.h"
 
 #define GUI_THREAD_STACK_SIZE   (16 * 1024)
@@ -96,6 +97,9 @@ UINT app_threadx_init(VOID *memory_ptr)
     status = create_thread_from_pool(byte_pool, &monitor_thread, "Monitor Thread",
                                      monitor_thread_entry, 0,
                                      TEST_THREAD_STACK_SIZE, MONITOR_THREAD_PRIORITY);
+    if (status != TX_SUCCESS) return status;
+
+    status = lua_service_start();
     if (status != TX_SUCCESS) return status;
 #if ESP8266_TCP_CONTROL_DEMO
     status = create_thread_from_pool(byte_pool, &wifi_demo_thread, "WiFi Demo Thread",

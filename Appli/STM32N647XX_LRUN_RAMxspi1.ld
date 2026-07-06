@@ -274,6 +274,17 @@ SECTIONS
     _lvgl_heap_end = .;
   } >RAM
 
+  /* Lua interpreter heap: fixed 128 KiB carved from internal RAM.
+   * LuaEngine feeds this range to a dedicated TLSF pool through
+   * lua_newstate(), keeping script allocations isolated from newlib,
+   * ThreadX, and LVGL heaps. */
+  ._lua_heap (NOLOAD) : ALIGN(8)
+  {
+    _lua_heap_start = .;
+    . = . + 128K;
+    _lua_heap_end = .;
+  } >RAM
+
   /* Remove information from the compiler libraries */
   /DISCARD/ :
   {
