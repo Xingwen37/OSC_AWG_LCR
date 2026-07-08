@@ -17,11 +17,13 @@
 
 #define WIFI_LUA_CMD_MAX       192U
 #define WIFI_LUA_RX_LINE_MAX   224U
-#define WIFI_LUA_TX_QUEUE_DEPTH 8U
+#define WIFI_LUA_TX_QUEUE_DEPTH 16U
 #define WIFI_LUA_TX_MAX        256U
 #define WIFI_LUA_LOG_TAIL_MAX  384U
 #define WIFI_LUA_UPLOAD_IDLE_TIMEOUT_MS 10000U
 #define WIFI_LUA_INIT_RETRY_DELAY_TICKS 500U
+#define WIFI_LUA_TX_PROMPT_TIMEOUT_MS   3000U
+#define WIFI_LUA_TX_OK_TIMEOUT_MS       3000U
 
 #ifndef AIWB2_UART_BAUDRATE
 #define AIWB2_UART_BAUDRATE 115200U
@@ -765,12 +767,21 @@ static void handle_ipd_payload(uint32_t link_id, const char *payload, uint32_t l
     uint32_t offset = 0U;
     if ((g_aiwb2_lua_service_active_link_id >= 0) &&
         ((uint32_t)g_aiwb2_lua_service_active_link_id != link_id)) {
-        if (link_id < 32U) {
-            s_pending_close_mask |= (1UL << link_id);
+        /* Adopt the newest client. PC tools open a fresh connection per
+         * session, and the old link's SocketDisconnect often arrives later
+         * than the new link's first data - rejecting the newcomer (the old
+         * policy) then locks the tool out until the stale event lands.
+         * Deliberately NO AT+SOCKETDEL of the old link here: the module
+         * recycles ConIDs, so a delayed delete regularly killed the fresh
+         * connection that had just inherited the old number (observed as
+         * random '<CLOSED>' on fast reconnects). Dead links are reclaimed
+         * by the module itself. */
+        if (s_upload.active != 0U) {
+            upload_abort((uint32_t)g_aiwb2_lua_service_active_link_id, "REPLACED");
         }
-        return;
+        s_rx_line_len = 0U;
     }
-    if (g_aiwb2_lua_service_active_link_id < 0) {
+    if (g_aiwb2_lua_service_active_link_id != (int32_t)link_id) {
         g_aiwb2_lua_service_active_link_id = (int32_t)link_id;
         g_aiwb2_lua_service_connection_state = 1U;
     }
@@ -849,9 +860,10 @@ static void handle_unsolicited_line(const char *line)
             g_aiwb2_lua_service_active_link_id = link;
             g_aiwb2_lua_service_connection_state = 1U;
             s_rx_line_len = 0U;
-        } else if ((g_aiwb2_lua_service_active_link_id != link) && (link < 32)) {
-            s_pending_close_mask |= (1UL << (uint32_t)link);
         }
+        /* When another link is active, leave the new seed alone: adoption
+         * happens on its first data line (see handle_ipd_payload), so a
+         * reconnecting tool is not locked out by a stale active link. */
         return;
     }
     link = parse_event_link(line, "+EVENT:SocketDisconnect,");
@@ -1122,21 +1134,41 @@ static aiwb2_status_t tcp_send(uint32_t link_id, const char *response)
     if (status != AIWB2_OK) {
         return status;
     }
-    status = wait_for_at_result(">", 1200U);
+    /* Once the command line is out, the module is committed to consuming
+     * exactly response_len bytes after it emits '>'. Bailing out here on a
+     * late/lost prompt (or on a stale ERROR line from a previous exchange)
+     * leaves that data phase open, and the module then swallows our NEXT AT
+     * command as socket payload - observed 2026-07-08 as the literal text
+     * "AT+SOCKETSEND=10,85" arriving at the PC as TCP data, after which the
+     * command channel never resyncs. So whatever the prompt wait returns,
+     * always transmit the promised bytes: the module buffers payload that
+     * arrives before '>', and if the command really was rejected the text
+     * degrades into harmless "Unknown cmd" lines instead of desync. */
+    status = wait_for_at_result(">", WIFI_LUA_TX_PROMPT_TIMEOUT_MS);
     if (status != AIWB2_OK) {
-        return status;
+        remember_at_error((status == AIWB2_ERROR)
+                              ? "SOCKETSEND rejected; padding data phase"
+                              : "SOCKETSEND prompt late; sending anyway");
     }
     status = aiwb2_transport_send_raw((const uint8_t *)response, response_len, 1000U);
     if (status != AIWB2_OK) {
         return status;
     }
-    return wait_for_at_result("OK", 2000U);
+    return wait_for_at_result("OK", WIFI_LUA_TX_OK_TIMEOUT_MS);
 }
 
 static void drain_tx_queue(void)
 {
     wifi_lua_tx_item_t item;
     while (tx_dequeue(&item)) {
+        /* Drop responses addressed to a link that is no longer the active
+         * client (disconnected or replaced): SOCKETSEND to a dead ConID is
+         * the main source of ERROR rejects, which force the padded data
+         * phase in tcp_send. */
+        if ((g_aiwb2_lua_service_active_link_id < 0) ||
+            ((uint32_t)g_aiwb2_lua_service_active_link_id != item.link_id)) {
+            continue;
+        }
         g_aiwb2_lua_service_last_send_status = tcp_send(item.link_id, item.data);
         if (g_aiwb2_lua_service_last_send_status == AIWB2_OK) {
             g_aiwb2_lua_service_tx_count++;
