@@ -1,6 +1,7 @@
 #include "aiwb2_lua_service.h"
 
 #include "aiwb2_at_parser.h"
+#include "aiwb2_rc.h"
 #include "aiwb2_transport.h"
 #include "ff.h"
 #include "fs_sdnand.h"
@@ -678,11 +679,22 @@ static void command_put(uint32_t link_id, char *args)
               (unsigned long)size);
 }
 
+/* aiwb2_rc reply sink: RC lines carry no trailing newline; add it here so
+ * RC responses ride the same TX queue as every other command. */
+static void rc_reply_sink(uint32_t link_id, const char *line)
+{
+    tx_printf(link_id, "%s\n", line);
+}
+
 static bool process_command(uint32_t link_id, char *cmd)
 {
     if (strcmp(cmd, "PING") == 0) {
         tx_printf(link_id, "OK PONG\n");
         return true;
+    }
+    /* RC:* — host remote-control protocol (HostUI). See aiwb2_rc.h. */
+    if (strncmp(cmd, "RC:", 3U) == 0) {
+        return aiwb2_rc_process(link_id, cmd, rc_reply_sink);
     }
     if (strcmp(cmd, "STATUS") == 0) {
         tx_printf(link_id,

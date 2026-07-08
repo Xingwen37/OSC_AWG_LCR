@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Control client for the AWG_OSC PC simulator (stdlib only).
+"""Local debug-injection client for AWG_OSC HostUI (stdlib only).
 
-Talks the line protocol served by the simulator on 127.0.0.1:5001
-(see Simulator/control/control_server.h).
+Talks the line protocol served by HostUI on 127.0.0.1:5001
+(see HostUI/control/control_server.h). This manipulates the LOCAL mock
+backend's LCR display values — it does not touch the remote device
+(for that, see remote_smoke.py / the stubbed HostUI/remote/ layer).
 
 Examples:
     python sim_ctl.py ping

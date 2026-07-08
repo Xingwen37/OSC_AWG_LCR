@@ -14,6 +14,8 @@
 
 #include "control_panel.h"
 #include "lcr_inject.h"
+#include "remote_link.h"
+#include "remote_backend.h"
 
 #include "lvgl.h"
 #include "data/lcr_data.h"
@@ -23,7 +25,9 @@
 #include <string.h>
 
 #define PANEL_HOR_RES 380
-#define PANEL_VER_RES 640
+#define PANEL_VER_RES 720
+
+#define PANEL_REMOTE_DEFAULT_PORT 5000U
 
 typedef struct {
     const char *label;
@@ -43,6 +47,10 @@ static lv_obj_t *s_ta[6];
 static lv_obj_t *s_drift_sw;
 static lv_obj_t *s_readout;
 static lv_obj_t *s_kb;
+static lv_obj_t *s_remote_host_ta;
+static lv_obj_t *s_remote_btn;
+static lv_obj_t *s_remote_btn_lbl;
+static lv_obj_t *s_remote_status;
 
 /* Set false by the screen's LV_EVENT_DELETE (window closed); the readout
  * timer then becomes a no-op. The timer itself is NOT deleted from that
@@ -101,10 +109,66 @@ static void drift_sw_cb(lv_event_t *e)
     lcr_inject_set_drift(lv_obj_has_state(s_drift_sw, LV_STATE_CHECKED));
 }
 
+/* Connect/Disconnect toggle for the remote device link. */
+static void remote_btn_cb(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    if (!s_panel_alive) return;
+
+    if (remote_link_state() == REMOTE_LINK_DISCONNECTED) {
+        char host[64];
+        (void)snprintf(host, sizeof(host), "%s",
+                       lv_textarea_get_text(s_remote_host_ta));
+        uint16_t port = PANEL_REMOTE_DEFAULT_PORT;
+        char *colon = strchr(host, ':');
+        if (colon != NULL) {
+            *colon = '\0';
+            long p = strtol(colon + 1, NULL, 10);
+            if (p > 0 && p <= 65535) port = (uint16_t)p;
+        }
+        if (host[0] != '\0') {
+            (void)remote_link_connect(host, port);
+        }
+    } else {
+        remote_link_disconnect();
+    }
+}
+
+static void remote_status_update(void)
+{
+    if (s_remote_status == NULL) return;
+
+    const char *state_text;
+    switch (remote_link_state()) {
+    case REMOTE_LINK_CONNECTED:    state_text = "CONNECTED";    break;
+    case REMOTE_LINK_CONNECTING:   state_text = "CONNECTING";   break;
+    case REMOTE_LINK_ERROR:        state_text = "RETRYING";     break;
+    case REMOTE_LINK_DISCONNECTED:
+    default:                       state_text = "DISCONNECTED"; break;
+    }
+
+    char target[80];
+    remote_link_get_target(target, sizeof(target));
+
+    char buf[160];
+    (void)snprintf(buf, sizeof(buf), "Link: %s %s   mode %s",
+                   state_text,
+                   target,
+                   remote_backend_get_mode() == REMOTE_BACKEND_MODE_REMOTE
+                       ? "REMOTE" : "LOCAL");
+    lv_label_set_text(s_remote_status, buf);
+
+    lv_label_set_text(s_remote_btn_lbl,
+                      remote_link_state() == REMOTE_LINK_DISCONNECTED
+                          ? "Connect" : "Disconnect");
+}
+
 static void readout_timer_cb(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
     if (!s_panel_alive || s_readout == NULL) return;
+
+    remote_status_update();
 
     lcr_state_t st;
     lcr_data_snapshot(&st);
@@ -134,7 +198,7 @@ static void readout_timer_cb(lv_timer_t *timer)
 bool control_panel_create(void)
 {
     lv_display_t *disp = lv_windows_create_display(
-        L"Simulator Control - LCR Inject",
+        L"HostUI Debug - LCR Inject",
         PANEL_HOR_RES,
         PANEL_VER_RES,
         100,
@@ -152,11 +216,46 @@ bool control_panel_create(void)
 
     s_panel_alive = true;
 
+    lv_group_t *group = lv_group_get_default();
+
+    /* ---- Remote device section (top) ---- */
+    lv_obj_t *remote_lbl = lv_label_create(scr);
+    lv_label_set_text(remote_lbl, "Remote");
+    lv_obj_set_pos(remote_lbl, 0, 12);
+
+    s_remote_host_ta = lv_textarea_create(scr);
+    lv_textarea_set_one_line(s_remote_host_ta, true);
+    lv_textarea_set_placeholder_text(s_remote_host_ta, "192.168.1.105:5000");
+    lv_obj_set_size(s_remote_host_ta, 190, 40);
+    lv_obj_set_pos(s_remote_host_ta, 62, 0);
+    {
+        char target[80];
+        remote_link_get_target(target, sizeof(target));
+        if (target[0] != '\0') {
+            lv_textarea_set_text(s_remote_host_ta, target);
+        }
+    }
+    lv_obj_add_event_cb(s_remote_host_ta, ta_focus_cb, LV_EVENT_FOCUSED, NULL);
+    lv_obj_add_event_cb(s_remote_host_ta, ta_focus_cb, LV_EVENT_DEFOCUSED, NULL);
+    if (group != NULL) lv_group_add_obj(group, s_remote_host_ta);
+
+    s_remote_btn = lv_button_create(scr);
+    lv_obj_set_size(s_remote_btn, 100, 40);
+    lv_obj_set_pos(s_remote_btn, 260, 0);
+    lv_obj_add_event_cb(s_remote_btn, remote_btn_cb, LV_EVENT_CLICKED, NULL);
+    s_remote_btn_lbl = lv_label_create(s_remote_btn);
+    lv_label_set_text(s_remote_btn_lbl, "Connect");
+    lv_obj_center(s_remote_btn_lbl);
+
+    s_remote_status = lv_label_create(scr);
+    lv_obj_set_pos(s_remote_status, 0, 46);
+    lv_obj_set_width(s_remote_status, PANEL_HOR_RES - 24);
+    lv_label_set_text(s_remote_status, "Link: DISCONNECTED   mode LOCAL");
+
+    /* ---- LCR injection section ---- */
     lv_obj_t *title = lv_label_create(scr);
     lv_label_set_text(title, "LCR measurement injection (SI units)");
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
-
-    lv_group_t *group = lv_group_get_default();
+    lv_obj_set_pos(title, 0, 74);
 
     /* Six label + textarea rows. */
     lcr_inject_values_t init_v;
@@ -165,7 +264,7 @@ bool control_panel_create(void)
         init_v.primary, init_v.q, init_v.d, init_v.esr, init_v.z, init_v.theta
     };
 
-    int y = 28;
+    int y = 100;
     for (int i = 0; i < 6; i++) {
         lv_obj_t *lbl = lv_label_create(scr);
         if (FIELD_META[i].unit[0] != '\0') {

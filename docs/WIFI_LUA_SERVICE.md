@@ -1,4 +1,4 @@
-﻿# Ai-WB2-01S WiFi Lua Service
+# Ai-WB2-01S WiFi Lua Service
 
 This document describes the remote Lua operations service exposed through the
 Ai-WB2-01S Combo-AT firmware on USART2. It is a line-oriented TCP service for
@@ -76,6 +76,37 @@ MCU -> OK path=1:/tmp/lua/test.lua size=1024 crc=12345678
 
 During `LUA:PUT`, TCP payload bytes are consumed as raw script data until the
 transfer completes or fails.
+
+## RC commands (host remote control)
+
+The `RC:*` command group serves the PC host software (`HostUI/`), which runs
+the same `User_UI` and forwards its UI commands to the device. Implemented in
+`BSP/AiWB2/aiwb2_rc.c`; dispatched from the same TCP line protocol.
+
+```text
+RC:CMD d=<domain> t=<type> ch=<ch> p=<param> f=<f32> i=<i32> u=<u32> [timeout=<ms>]
+RC:GET LCR
+RC:GET OSC
+RC:GET OSCCH <ch>
+RC:GET MEAS <ch>
+RC:GET AWG <ch>
+RC:GET INFO
+```
+
+- `RC:CMD` submits one `ui_backend_cmd` (fields are the raw enum/values from
+  `User_UI/bridge/ui_backend_cmd.h`, shared verbatim by both ends) into the
+  same queue the touchscreen and Lua bindings use, waits synchronously for
+  the FPGA backend ack (default timeout 1500 ms, max 20000 ms), and replies:
+  - `OK CMD seq=<n> state=acked actual=<f> code=<i>`
+  - `ERR CMD seq=<n> state=rejected|timeout code=<i>`
+  - `ERR CMD state=submit code=<i>` (parse failure / queue full)
+- `RC:GET` returns one data-layer snapshot line (`OK LCR ...`, `OK OSC ...`,
+  `OK OSCCH ...`, `OK MEAS ...`, `OK AWG ...`, `OK INFO ...`; floats `%.6g`,
+  enums as integers, channels 1-based). The LCR `value` field is in display
+  base units (nF/mH/Ohm), matching the data-layer convention on both ends.
+- `RC:CMD` blocks the WiFi thread while waiting for the ack; commands are
+  processed serially, so a long-running command (e.g. SINGLE with a slow
+  trigger) delays subsequent TCP commands until it resolves or times out.
 
 ## Path Rules
 

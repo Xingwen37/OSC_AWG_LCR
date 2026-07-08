@@ -1,10 +1,19 @@
-# Windows PC simulator for the AWG_OSC instrument GUI.
+# HostUI — Windows host-side remote control & display software for the
+# AWG_OSC instrument.
+#
+# Runs the SAME User_UI (and LVGL) as the MCU on a PC. The intent is that
+# operating this UI controls the real instrument over the Ai-WB2 WiFi link
+# and displays real measurements; the mock backend is the offline fallback
+# when no device is connected (remote path is currently stubbed — see
+# remote/).
 #
 # Standalone CMake project — completely independent from the firmware build
-# (root CMakeLists.txt / Appli/). Compiles the SAME User_UI and LVGL sources
-# as the MCU, plus a small PC-only layer:
+# (root CMakeLists.txt / Appli/). PC-only layer:
 #   - main_pc.c              entry point + LVGL Windows (GDI) display/mouse
-#   - mock/ui_mock_backend.c replaces bridge/ui_fpga_backend.c (FPGA/HAL/ThreadX)
+#   - mock/ui_mock_backend.c local fallback backend (replaces
+#                            bridge/ui_fpga_backend.c: FPGA/HAL/ThreadX)
+#   - remote/                remote-device link + command forwarding (stubs)
+#   - control/               local debug injection (TCP server + GUI panel)
 #   - compat/                pthread shim (SRWLOCK) + empty-shell fpga_axil.h /
 #                            tx_api.h so bridge/ui_fpga_backend.h parses on PC
 #
@@ -12,11 +21,11 @@
 # __attribute__((constructor)); MSVC is not supported).
 #
 # Build:
-#   cmake -S Simulator -B Simulator/build -G "MinGW Makefiles"
-#   cmake --build Simulator/build -j
+#   cmake -S HostUI -B HostUI/build -G Ninja
+#   cmake --build HostUI/build -j
 
 cmake_minimum_required(VERSION 3.20)
-project(AWG_OSC_Simulator C)
+project(AWG_OSC_HostUI C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -78,6 +87,8 @@ add_executable(${PROJECT_NAME}
     control/lcr_inject.c
     control/control_server.c
     control/control_panel.c
+    remote/remote_link.c
+    remote/remote_backend.c
     ${LVGL_SOURCES}
     ${USER_UI_SOURCES}
 )
@@ -87,6 +98,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/compat   # pthread.h / fpga_axil.h / tx_api.h shims
     ${CMAKE_CURRENT_SOURCE_DIR}/mock
     ${CMAKE_CURRENT_SOURCE_DIR}/control
+    ${CMAKE_CURRENT_SOURCE_DIR}/remote
     ${LVGL_COMPAT_DIR}
     ${LVGL_ROOT}
     ${USER_UI_DIR}

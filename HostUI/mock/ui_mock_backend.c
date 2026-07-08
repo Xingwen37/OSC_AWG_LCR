@@ -27,6 +27,7 @@
 #include "ui_mock_backend.h"
 
 #include "lcr_inject.h"
+#include "remote_backend.h"
 
 #include "bridge/ui_fpga_backend.h"
 #include "bridge/ui_backend_cmd.h"
@@ -406,12 +407,19 @@ static bool mock_handle_lcr(const ui_backend_cmd_t *cmd)
     }
 }
 
-/* Single dispatch point for every command popped from the UI queue.
- * (Future PC→MCU sync: serialize `cmd` out to the instrument here.) */
+/* Single dispatch point for every command popped from the UI queue. */
 static void mock_process_command(const ui_backend_cmd_t *cmd)
 {
     bool ok;
     float actual = cmd->value_f32;
+
+    /* REMOTE mode: forward the command to the real instrument over the
+     * WiFi Lua channel. When the (currently stubbed) forwarder accepts the
+     * command it also acks/rejects the seq itself — skip the local mock.
+     * The stub always returns false, so behaviour is unchanged for now. */
+    if (remote_backend_forward(cmd)) {
+        return;
+    }
 
     g_ui_fpga_backend_last_cmd_seq = cmd->seq;
     g_ui_fpga_backend_last_error = MOCK_ERR_NONE;
@@ -498,8 +506,19 @@ static void mock_timer_cb(lv_timer_t *timer)
     g_ui_fpga_backend_ticks++;
     (void)ui_backend_cmd_mark_timeouts(now, MOCK_CMD_TIMEOUT_MS);
 
+    /* Remote readback pump (REMOTE mode only; rate-limited internally).
+     * Link heartbeat/reconnect runs on the remote_link worker thread. */
+    remote_backend_poll_readings();
+
     while (ui_backend_cmd_pop(&cmd)) {
         mock_process_command(&cmd);
+    }
+
+    /* REMOTE mode: the device owns all state and readings (pushed back by
+     * remote_backend_poll_readings) — suppress every local generator so the
+     * mock doesn't fight the polled values. */
+    if (remote_backend_get_mode() == REMOTE_BACKEND_MODE_REMOTE) {
+        return;
     }
 
     if (s_mock.osc_run_enabled &&
