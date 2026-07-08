@@ -73,7 +73,7 @@ class WifiLuaClient:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Upload a Lua script through the ESP8266 WiFi Lua service.")
+    parser = argparse.ArgumentParser(description="Upload a Lua script through the AIWB2 WiFi Lua service.")
     parser.add_argument("file", help="Local Lua file to upload")
     parser.add_argument("--host", required=True, help="Board IP address")
     parser.add_argument("--port", type=int, default=5000)

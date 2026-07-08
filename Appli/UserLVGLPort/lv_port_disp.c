@@ -2,7 +2,7 @@
  * @file lv_port_disp.c
  *
  * PARTIAL-mode display port. LVGL renders dirty rectangles into one of two
- * 800x48 partial buffers in INTERNAL RAM (cacheable), then flush_cb invokes
+ * 800x96 partial buffers in INTERNAL RAM (cacheable), then flush_cb invokes
  * DMA2D M2M to blit the rendered region into g_ltdc_lcd_framebuf in
  * HyperRAM. LTDC scans g_ltdc_lcd_framebuf continuously and is unaware of
  * the swap. Allows tearing during fast updates (acceptable per spec).
@@ -27,11 +27,11 @@
 #include "./RGBLCD/rgblcd.h" /* rgblcddev, g_ltdc_lcd_framebuf */
 #include "lvgl.h"
 
-/* 1/10-screen partial buffer, two for double-buffered ping-pong rendering.
+/* 96-line partial buffer, two for double-buffered ping-pong rendering.
  * Default linkage places these in .bss inside internal RAM (no .EXTRAM
  * attribute), which is exactly what we want for fast CPU access.
  * 32-byte alignment so SCB_CleanDCache_by_Addr operates on whole cache lines. */
-#define LVGL_PARTIAL_HEIGHT  160u
+#define LVGL_PARTIAL_HEIGHT  96u
 #define LVGL_PARTIAL_PIXELS  (800u * LVGL_PARTIAL_HEIGHT)
 #define LVGL_PARTIAL_BYTES   (LVGL_PARTIAL_PIXELS * sizeof(uint16_t))
 

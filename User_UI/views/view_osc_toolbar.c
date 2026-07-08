@@ -58,6 +58,12 @@ static ui_channel_t s_highlight_channel = UI_CH_1;
 static uint32_t s_single_cmd_seq;
 static uint32_t s_auto_cmd_seq;
 
+volatile uint32_t g_osc_toolbar_event_init_count;
+volatile uint32_t g_osc_toolbar_single_click_count;
+volatile uint32_t g_osc_toolbar_single_submit_result;
+volatile uint32_t g_osc_toolbar_single_cmd_seq;
+volatile uint32_t g_osc_toolbar_single_pending_block_count;
+
 static void set_numeric_source_highlight(osc_numeric_input_target_t target,
                                          ui_channel_t channel, bool active)
 {
@@ -187,9 +193,11 @@ static void quick_single_event_cb(lv_event_t *e)
 {
     ui_backend_cmd_status_t cmd_status;
     if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+    g_osc_toolbar_single_click_count++;
     if (s_single_cmd_seq != 0U &&
         ui_backend_cmd_status(s_single_cmd_seq, &cmd_status) &&
         cmd_status.state == UI_BACKEND_CMD_PENDING) {
+        g_osc_toolbar_single_pending_block_count++;
         return;
     }
 
@@ -200,11 +208,14 @@ static void quick_single_event_cb(lv_event_t *e)
         osc_data_set_acq_status(OSC_ACQ_STATUS_READY);
     }
 
-    ui_backend_cmd_submit_value_tracked(UI_BACKEND_DOMAIN_OSC, UI_BACKEND_CMD_OSC_SINGLE,
-                                        UI_CH_NONE, 0, 0.0f,
-                                        (int32_t)OSC_TRIGGER_MODE_SINGLE,
-                                        (uint32_t)OSC_TRIGGER_MODE_SINGLE,
-                                        &s_single_cmd_seq);
+    g_osc_toolbar_single_submit_result =
+        (uint32_t)ui_backend_cmd_submit_value_tracked(UI_BACKEND_DOMAIN_OSC,
+                                                      UI_BACKEND_CMD_OSC_SINGLE,
+                                                      UI_CH_NONE, 0, 0.0f,
+                                                      (int32_t)OSC_TRIGGER_MODE_SINGLE,
+                                                      (uint32_t)OSC_TRIGGER_MODE_SINGLE,
+                                                      &s_single_cmd_seq);
+    g_osc_toolbar_single_cmd_seq = s_single_cmd_seq;
     osc_data_set_trigger_mode(OSC_TRIGGER_MODE_SINGLE);
     view_osc_toolbar_update();
 }
@@ -557,6 +568,7 @@ static void osc_toolbar_update_cb(void)
 
 static void osc_toolbar_event_init_cb(void)
 {
+    g_osc_toolbar_event_init_count++;
     lv_obj_add_event_cb(quick_btn_single, quick_single_event_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(quick_btn_auto, quick_auto_event_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(quick_btn_run, quick_run_event_cb, LV_EVENT_CLICKED, NULL);

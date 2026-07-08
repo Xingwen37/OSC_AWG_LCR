@@ -1,4 +1,4 @@
-#include "esp8266_at_parser.h"
+#include "aiwb2_at_parser.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -7,7 +7,7 @@
 #define PARSER_STATE_LINE 0U
 #define PARSER_STATE_IPD  1U
 
-static void clear_event(esp8266_at_event_t *event)
+static void clear_event(aiwb2_at_event_t *event)
 {
     if (event != NULL)
     {
@@ -16,31 +16,41 @@ static void clear_event(esp8266_at_event_t *event)
     }
 }
 
-static void reset_line(esp8266_at_parser_t *parser)
+static void reset_line(aiwb2_at_parser_t *parser)
 {
     parser->line_len = 0U;
     parser->line[0] = '\0';
 }
 
-static bool parse_ipd_header(const char *text, int32_t *link_id, uint32_t *len)
+/*
+ * Combo-AT active receive mode (AT+SOCKETRECVCFG=1) delivers TCP payload as:
+ *   +EVENT:SocketDown,<ConID>,<length>,<raw bytes...>
+ * The header is complete once the third comma arrives; <length> raw bytes
+ * follow immediately (arbitrary binary, no terminator of its own).
+ */
+static bool parse_socket_down_header(const char *text, int32_t *link_id, uint32_t *len)
 {
+    static const char prefix[] = "+EVENT:SocketDown,";
+    const char *pos;
     char *end;
     long parsed_link;
     unsigned long parsed_len;
 
-    if (strncmp(text, "+IPD,", 5U) != 0)
+    if (strncmp(text, prefix, sizeof(prefix) - 1U) != 0)
     {
         return false;
     }
 
-    parsed_link = strtol(&text[5], &end, 10);
-    if ((end == &text[5]) || (*end != ',') || (parsed_link < 0) || (parsed_link > 4))
+    pos = &text[sizeof(prefix) - 1U];
+    parsed_link = strtol(pos, &end, 10);
+    if ((end == pos) || (*end != ',') || (parsed_link < 0) || (parsed_link > 63))
     {
         return false;
     }
 
-    parsed_len = strtoul(end + 1, &end, 10);
-    if ((end == NULL) || (*end != '\0'))
+    pos = end + 1;
+    parsed_len = strtoul(pos, &end, 10);
+    if ((end == pos) || (*end != ',') || (end[1] != '\0'))
     {
         return false;
     }
@@ -50,7 +60,7 @@ static bool parse_ipd_header(const char *text, int32_t *link_id, uint32_t *len)
     return true;
 }
 
-void esp8266_at_parser_init(esp8266_at_parser_t *parser)
+void aiwb2_at_parser_init(aiwb2_at_parser_t *parser)
 {
     if (parser == NULL)
     {
@@ -61,9 +71,9 @@ void esp8266_at_parser_init(esp8266_at_parser_t *parser)
     parser->ipd_link_id = -1;
 }
 
-int esp8266_at_parser_feed(esp8266_at_parser_t *parser,
+int aiwb2_at_parser_feed(aiwb2_at_parser_t *parser,
                            uint8_t byte,
-                           esp8266_at_event_t *event)
+                           aiwb2_at_event_t *event)
 {
     if ((parser == NULL) || (event == NULL))
     {
@@ -74,7 +84,7 @@ int esp8266_at_parser_feed(esp8266_at_parser_t *parser,
 
     if (parser->state == PARSER_STATE_IPD)
     {
-        if (parser->ipd_seen < ESP8266_AT_PARSER_IPD_MAX)
+        if (parser->ipd_seen < AIWB2_AT_PARSER_IPD_MAX)
         {
             parser->payload[parser->ipd_seen] = (char)byte;
         }
@@ -87,12 +97,12 @@ int esp8266_at_parser_feed(esp8266_at_parser_t *parser,
         if (parser->ipd_seen >= parser->ipd_len)
         {
             uint32_t copy_len = parser->ipd_len;
-            if (copy_len > ESP8266_AT_PARSER_IPD_MAX)
+            if (copy_len > AIWB2_AT_PARSER_IPD_MAX)
             {
-                copy_len = ESP8266_AT_PARSER_IPD_MAX;
+                copy_len = AIWB2_AT_PARSER_IPD_MAX;
             }
             parser->payload[copy_len] = '\0';
-            event->type = ESP8266_AT_EVENT_IPD;
+            event->type = AIWB2_AT_EVENT_IPD;
             event->link_id = parser->ipd_link_id;
             event->payload_len = copy_len;
             event->payload_truncated = parser->ipd_truncated;
@@ -112,7 +122,7 @@ int esp8266_at_parser_feed(esp8266_at_parser_t *parser,
 
     if ((byte == (uint8_t)'>') && (parser->line_len == 0U))
     {
-        event->type = ESP8266_AT_EVENT_PROMPT;
+        event->type = AIWB2_AT_EVENT_PROMPT;
         return 1;
     }
 
@@ -121,18 +131,42 @@ int esp8266_at_parser_feed(esp8266_at_parser_t *parser,
         return 0;
     }
 
-    if (byte == (uint8_t)':')
+    if (byte == (uint8_t)'\n')
+    {
+        parser->line[parser->line_len] = '\0';
+        if (parser->line_len == 0U)
+        {
+            reset_line(parser);
+            return 0;
+        }
+
+        event->type = AIWB2_AT_EVENT_LINE;
+        strncpy(event->line, parser->line, sizeof(event->line) - 1U);
+        reset_line(parser);
+        return 1;
+    }
+
+    if (parser->line_len >= (AIWB2_AT_PARSER_LINE_MAX - 1U))
+    {
+        reset_line(parser);
+        event->type = AIWB2_AT_EVENT_PARSE_ERROR;
+        return 1;
+    }
+
+    parser->line[parser->line_len++] = (char)byte;
+    parser->line[parser->line_len] = '\0';
+
+    if (byte == (uint8_t)',')
     {
         int32_t link_id = -1;
         uint32_t len = 0U;
-        parser->line[parser->line_len] = '\0';
-        if (parse_ipd_header(parser->line, &link_id, &len))
+        if (parse_socket_down_header(parser->line, &link_id, &len))
         {
+            reset_line(parser);
             if (len == 0U)
             {
-                event->type = ESP8266_AT_EVENT_IPD;
+                event->type = AIWB2_AT_EVENT_IPD;
                 event->link_id = link_id;
-                reset_line(parser);
                 return 1;
             }
 
@@ -145,29 +179,5 @@ int esp8266_at_parser_feed(esp8266_at_parser_t *parser,
         }
     }
 
-    if (byte == (uint8_t)'\n')
-    {
-        parser->line[parser->line_len] = '\0';
-        if (parser->line_len == 0U)
-        {
-            reset_line(parser);
-            return 0;
-        }
-
-        event->type = ESP8266_AT_EVENT_LINE;
-        strncpy(event->line, parser->line, sizeof(event->line) - 1U);
-        reset_line(parser);
-        return 1;
-    }
-
-    if (parser->line_len >= (ESP8266_AT_PARSER_LINE_MAX - 1U))
-    {
-        reset_line(parser);
-        event->type = ESP8266_AT_EVENT_PARSE_ERROR;
-        return 1;
-    }
-
-    parser->line[parser->line_len++] = (char)byte;
-    parser->line[parser->line_len] = '\0';
     return 0;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TCP client and load tester for the ESP8266 TCP control demo."""
+"""TCP client and load tester for the AIWB2 TCP control demo."""
 
 from __future__ import annotations
 
@@ -166,7 +166,7 @@ def run_load(host: str,
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default="192.168.4.1", help="ESP8266 TCP server IP")
+    parser.add_argument("--host", default="192.168.4.1", help="AIWB2 TCP server IP")
     parser.add_argument("--port", type=int, default=5000, help="TCP server port")
     parser.add_argument("--timeout", type=float, default=5.0, help="socket timeout in seconds")
     parser.add_argument("--delay", type=float, default=0.0,

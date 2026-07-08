@@ -37,6 +37,8 @@ extern volatile uint32_t g_ui_fpga_backend_selected_bus;
 extern volatile uint32_t g_ui_fpga_backend_probe_bus;
 extern volatile uint32_t g_ui_fpga_backend_probe_attempts;
 extern volatile uint32_t g_ui_fpga_backend_probe_debug[12];
+extern volatile uint32_t g_ui_fpga_backend_sample_clock_hz;
+extern volatile uint32_t g_ui_fpga_backend_sample_clock_valid;
 
 void ui_fpga_backend_config_default(ui_fpga_backend_config_t *config);
 void ui_fpga_backend_set_config(const ui_fpga_backend_config_t *config);

@@ -22,9 +22,14 @@
 
 /* USER CODE BEGIN 0 */
 #include "gpdma.h"
-#include "esp8266_transport.h"
+#include "aiwb2_transport.h"
+
+#ifndef AIWB2_LUA_SERVICE
+#define AIWB2_LUA_SERVICE 0
+#endif
 
 DMA_HandleTypeDef handle_GPDMA1_Channel8;
+#if AIWB2_LUA_SERVICE
 static GPDMA_BUFFER DMA_NodeTypeDef s_usart2_rx_dma_node;
 static DMA_QListTypeDef s_usart2_rx_dma_queue;
 
@@ -80,7 +85,7 @@ static HAL_StatusTypeDef USART2_RX_DMA_Init(void)
   node_config.TriggerConfig.TriggerSelection = GPDMA1_TRIGGER_GPDMA1_CH8_TCF;
   node_config.SrcAddress = (uint32_t)&USART2->RDR;
   node_config.DstAddress = 0U;
-  node_config.DataSize = ESP8266_TRANSPORT_DMA_RX_SIZE;
+  node_config.DataSize = AIWB2_TRANSPORT_DMA_RX_SIZE;
   node_config.SrcSecure = DMA_CHANNEL_SRC_SEC;
   node_config.DestSecure = DMA_CHANNEL_DEST_SEC;
 
@@ -100,6 +105,7 @@ static HAL_StatusTypeDef USART2_RX_DMA_Init(void)
 
   return HAL_OK;
 }
+#endif
 
 /* USER CODE END 0 */
 
@@ -303,7 +309,7 @@ void HAL_UART_MspInit(UART_HandleTypeDef* uartHandle)
     HAL_NVIC_SetPriority(USART2_IRQn, 0, 0);
     HAL_NVIC_EnableIRQ(USART2_IRQn);
   /* USER CODE BEGIN USART2_MspInit 1 */
-#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
     if (USART2_RX_DMA_Init() != HAL_OK)
     {
       Error_Handler();
@@ -363,7 +369,7 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef* uartHandle)
     /* USART2 interrupt Deinit */
     HAL_NVIC_DisableIRQ(USART2_IRQn);
   /* USER CODE BEGIN USART2_MspDeInit 1 */
-#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
     HAL_NVIC_DisableIRQ(GPDMA1_Channel8_IRQn);
     (void)HAL_DMAEx_List_DeInit(&handle_GPDMA1_Channel8);
 #endif

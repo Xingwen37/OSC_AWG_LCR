@@ -4,8 +4,7 @@
 #include "fpga_spi_loopback.h"
 #include "bridge/ui_fpga_backend.h"
 #include "lvgl.h"
-#include "esp8266_tcp_control_demo.h"
-#include "esp8266_lua_service.h"
+#include "aiwb2_lua_service.h"
 #include "lua_service.h"
 #include "usart.h"
 
@@ -18,11 +17,8 @@
 #ifndef FPGA_SPI_LOOPBACK_IN_GUI_THREAD
 #define FPGA_SPI_LOOPBACK_IN_GUI_THREAD 0
 #endif
-#ifndef ESP8266_TCP_CONTROL_DEMO
-#define ESP8266_TCP_CONTROL_DEMO 0
-#endif
-#ifndef ESP8266_LUA_SERVICE
-#define ESP8266_LUA_SERVICE 0
+#ifndef AIWB2_LUA_SERVICE
+#define AIWB2_LUA_SERVICE 0
 #endif
 #define LED0_THREAD_PRIORITY    10
 #define LED1_THREAD_PRIORITY    11
@@ -37,10 +33,7 @@ static TX_THREAD led1_thread;
 static TX_THREAD fpga_backend_thread;
 static TX_THREAD worker_thread;
 static TX_THREAD monitor_thread;
-#if ESP8266_TCP_CONTROL_DEMO
-static TX_THREAD wifi_demo_thread;
-#endif
-#if ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
 static TX_THREAD wifi_lua_thread;
 static ULONG wifi_lua_thread_stack[WIFI_LUA_THREAD_STACK_SIZE / sizeof(ULONG)];
 #endif
@@ -50,10 +43,7 @@ static VOID led0_thread_entry(ULONG id);
 static VOID led1_thread_entry(ULONG id);
 static VOID worker_thread_entry(ULONG id);
 static VOID monitor_thread_entry(ULONG id);
-#if ESP8266_TCP_CONTROL_DEMO
-static VOID wifi_demo_thread_entry(ULONG id);
-#endif
-#if ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
 static VOID wifi_lua_thread_entry(ULONG id);
 #endif
 static UINT create_thread_from_pool(TX_BYTE_POOL *byte_pool,
@@ -71,10 +61,7 @@ volatile ULONG g_threadx_worker_ticks;
 volatile ULONG g_threadx_monitor_ticks;
 volatile ULONG g_threadx_monitor_gui_snapshot;
 volatile ULONG g_threadx_monitor_worker_snapshot;
-#if ESP8266_TCP_CONTROL_DEMO
-volatile ULONG g_threadx_wifi_demo_ticks;
-#endif
-#if ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
 volatile ULONG g_threadx_wifi_lua_ticks;
 #endif
 
@@ -116,13 +103,7 @@ UINT app_threadx_init(VOID *memory_ptr)
 
     status = lua_service_start();
     if (status != TX_SUCCESS) return status;
-#if ESP8266_TCP_CONTROL_DEMO
-    status = create_thread_from_pool(byte_pool, &wifi_demo_thread, "WiFi Demo Thread",
-                                     wifi_demo_thread_entry, 0,
-                                     WIFI_DEMO_THREAD_STACK_SIZE, WIFI_DEMO_THREAD_PRIORITY);
-    if (status != TX_SUCCESS) return status;
-#endif
-#if ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
     status = tx_thread_create(&wifi_lua_thread,
                               "WiFi Lua Thread",
                               wifi_lua_thread_entry,
@@ -205,29 +186,14 @@ static VOID monitor_thread_entry(ULONG id)
     }
 }
 
-#if ESP8266_TCP_CONTROL_DEMO
-static VOID wifi_demo_thread_entry(ULONG id)
-{
-    TX_PARAMETER_NOT_USED(id);
 
-    g_threadx_wifi_demo_ticks++;
-    esp8266_tcp_control_demo_run(&huart2);
-
-    while (1)
-    {
-        g_threadx_wifi_demo_ticks++;
-        tx_thread_sleep(100);
-    }
-}
-#endif
-
-#if ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
 static VOID wifi_lua_thread_entry(ULONG id)
 {
     TX_PARAMETER_NOT_USED(id);
 
     g_threadx_wifi_lua_ticks++;
-    esp8266_lua_service_run(&huart2);
+    aiwb2_lua_service_run(&huart2);
 
     while (1)
     {

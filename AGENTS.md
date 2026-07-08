@@ -1,4 +1,4 @@
-# AGENTS.md
+﻿# AGENTS.md
 
 This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
 
@@ -13,12 +13,12 @@ The CubeMX-generated peripheral bring-up (`Appli/Core/`) is now wired to a touch
 GUI (`lvgl-release-v9.0/`, configured by `LVGL/lv_conf.h`) rendered on an RGB LCD via LTDC, with the
 instrument UI itself living in `User_UI/` under an MVP architecture. Peripheral drivers come from the
 **Alientek BSP** drop in `BSP/`. The actual OSC/AWG/LCR signal-acquisition logic (ADC capture, DDS,
-impedance measurement) is **not yet implemented** — the model layer is still scaffolding; the UI,
+impedance measurement) is **not yet implemented** 鈥?the model layer is still scaffolding; the UI,
 display, and touch input are functional.
 
 The board is the Alientek ATK-CNN647B (STM32N647 development board). External memory layout:
-- **XSPI1 (Port1, Octa)** → 32MB **HyperRAM** at `0x90000000`
-- **XSPI2 (Port2)** → 32MB **NOR Flash (MX25UM25645G)** at `0x70000000`
+- **XSPI1 (Port1, Octa)** 鈫?32MB **HyperRAM** at `0x90000000`
+- **XSPI2 (Port2)** 鈫?32MB **NOR Flash (MX25UM25645G)** at `0x70000000`
 
 ## Toolchain
 
@@ -41,11 +41,11 @@ Two CMake presets. Both call into the same source tree; the only difference is b
 linker script (selected by `Appli/CMakeLists.txt` based on `CMAKE_BUILD_TYPE`).
 
 ```powershell
-# Debug — code in internal RAM, used for in-RAM testing via debugger
+# Debug 鈥?code in internal RAM, used for in-RAM testing via debugger
 cmake --preset Debug
 cmake --build --preset Debug
 
-# Release — code XIP from external XSPI2 flash, used for persistent Flash boot
+# Release 鈥?code XIP from external XSPI2 flash, used for persistent Flash boot
 cmake --preset Release
 cmake --build --preset Release
 ```
@@ -66,12 +66,12 @@ include("${_mx_patched}")
 
 So the actual firmware ELFs land in **`Appli/build/Debug/AWG_OSC_Appli.elf`** and
 **`Appli/build/Release/AWG_OSC_Appli.elf`**, fully independent. The root build output goes to
-`build/<preset>/`. CubeMX regeneration of `mx-generated.cmake` does not break this — the patch
+`build/<preset>/`. CubeMX regeneration of `mx-generated.cmake` does not break this 鈥?the patch
 runs at every configure pass.
 
 `compile_commands.json` is exported (for clangd) into the respective build dirs.
 
-VS Code tasks (`.vscode/tasks.json`) wrap all flows — see `docs/BUILD_AND_FLASH.md` for the
+VS Code tasks (`.vscode/tasks.json`) wrap all flows 鈥?see `docs/BUILD_AND_FLASH.md` for the
 operator-level guide.
 
 ### Source assembly (`Appli/CMakeLists.txt`)
@@ -80,24 +80,24 @@ Beyond the CubeMX-generated `Appli/Core` sources, the Appli target globs in thre
 in `Appli/CMakeLists.txt` (a generated-once file, safe to edit). Adding code usually means touching
 this file, not the `.ioc`:
 
-- **BSP** — opt-in per module via the `BSP_MODULES` list (currently `SYS LED KEY UART HyperRAM
+- **BSP** 鈥?opt-in per module via the `BSP_MODULES` list (currently `SYS LED KEY UART HyperRAM
   NORFlash RGBLCD TOUCH EEPROM`). Each name maps to `BSP/<NAME>/`; its `*.c` are compiled and the
   folder is added to the include path. The vendor drop has ~40 drivers, many referencing HAL modules
-  this `.ioc` doesn't enable — **enable only what's needed; add to the list as features land.** A few
+  this `.ioc` doesn't enable 鈥?**enable only what's needed; add to the list as features land.** A few
   files are explicitly excluded (`lcd_ex.c` is `#include`d into `lcd.c`; `norflash_by25fq128el.c` is
   the wrong NOR chip; `extmem_user_driver.c` needs an absent add-on pack).
-- **LVGL** — globs all of `lvgl-release-v9.0/src/*.c` then `FILTER`s out platform/GPU backends
+- **LVGL** 鈥?globs all of `lvgl-release-v9.0/src/*.c` then `FILTER`s out platform/GPU backends
   (SDL, X11, windows, thorvg, vg_lite, nxp/renesas draw units) whose `.c` files `#include` host OS
-  headers that don't exist bare-metal — disabling `LV_USE_*` in `lv_conf.h` isn't enough because the
+  headers that don't exist bare-metal 鈥?disabling `LV_USE_*` in `lv_conf.h` isn't enough because the
   preprocessor parses includes before evaluating the guards. If an LVGL link/compile error mentions
   a backend, add a `FILTER ... EXCLUDE REGEX` line here.
-- **User_UI** — globs all of `User_UI/**/*.c`.
+- **User_UI** 鈥?globs all of `User_UI/**/*.c`.
 
 ## Two run modes
 
 The board has a **BOOT** jumper that selects how the chip boots. Two distinct workflows depend on it.
 
-### Development boot (BOOT1 = 3.3V) — debug/iterate
+### Development boot (BOOT1 = 3.3V) 鈥?debug/iterate
 
 Boot ROM waits for an external command (SWD/USART/USB) instead of jumping to Flash. Use this for:
 
@@ -107,9 +107,9 @@ Boot ROM waits for an external command (SWD/USART/USB) instead of jumping to Fla
    ```
    Two flags carry weight here:
    - `-halt` forces the CPU into a known-paused state before the load. **Do not omit it.**
-     Without `-halt` the `-g` launch is flaky — sometimes the CPU never actually executes the
+     Without `-halt` the `-g` launch is flaky 鈥?sometimes the CPU never actually executes the
      loaded code, varying with prior SoC state. We learned this the hard way; see
-     `docs/BUILD_AND_FLASH.md` "Run from RAM (Debug) 命令成功但 LED 不闪".
+     `docs/BUILD_AND_FLASH.md` "Run from RAM (Debug) 鍛戒护鎴愬姛浣?LED 涓嶉棯".
    - `-g 0x34000400` points the launch at the RAM vector table so the chip executes the loaded
      code instead of the default boot ROM behavior.
 
@@ -118,7 +118,7 @@ Boot ROM waits for an external command (SWD/USART/USB) instead of jumping to Fla
 2. **Flashing a new Release Appli to external Flash** (also requires Development boot since the
    Flash boot path may have wedged the chip).
 
-### Flash boot (BOOT0 = BOOT1 = GND) — production-style run
+### Flash boot (BOOT0 = BOOT1 = GND) 鈥?production-style run
 
 Boot ROM jumps to **FSBL** at `0x70000000` (offset 0 in XSPI2 Flash). FSBL configures clocks,
 XSPI1 (HyperRAM), MPU, etc., then jumps to **Appli** at `0x70100000`.
@@ -130,36 +130,33 @@ only produces and flashes the Appli image.
 
 `STM32_Programmer_CLI -w` against an ELF puts the ELF segments at their linker-script addresses,
 which leaves the first 0x400 bytes of the Appli sector empty. **FSBL refuses to boot an Appli
-without a valid metadata header in those 0x400 bytes** — the chip wedges and SWD becomes
+without a valid metadata header in those 0x400 bytes** 鈥?the chip wedges and SWD becomes
 inaccessible. (Diagnosed by elimination: Debug ELF loaded to RAM works fine; same code flashed
 as a raw ELF to Flash hangs.)
 
 The fix is the standard ST signing flow:
 
 ```
-ELF                                        ← cmake --build --preset Release
- │ arm-none-eabi-objcopy -O binary
- ▼
-BIN (32 KB or so)
- │ STM32_SigningTool_CLI -nk -t ssbl -hv 2.3 -align
- ▼
-trusted BIN (BIN + 0x400 header prepended → entry point recorded for FSBL)
- │ STM32_Programmer_CLI -w … 0x70100000
- ▼
-External Flash (sector 16+, with header at 0x70100000, code at 0x70100400)
+ELF                                        鈫?cmake --build --preset Release
+ 鈹?arm-none-eabi-objcopy -O binary
+ 鈻?BIN (32 KB or so)
+ 鈹?STM32_SigningTool_CLI -nk -t ssbl -hv 2.3 -align
+ 鈻?trusted BIN (BIN + 0x400 header prepended 鈫?entry point recorded for FSBL)
+ 鈹?STM32_Programmer_CLI -w 鈥?0x70100000
+ 鈻?External Flash (sector 16+, with header at 0x70100000, code at 0x70100400)
 ```
 
 Key signing flags:
-- `-nk` (no key) — header without crypto signing, fine for development
-- `-t ssbl` — type: Second-Stage Boot Loader (Appli is FSBL's SSBL from the boot chain's POV)
-- `-hv 2.3` — STM32N6 header format
-- `-align` — pad payload start to 0x400 (matches `ROM ORIGIN = 0x70100400` in the linker script)
+- `-nk` (no key) 鈥?header without crypto signing, fine for development
+- `-t ssbl` 鈥?type: Second-Stage Boot Loader (Appli is FSBL's SSBL from the boot chain's POV)
+- `-hv 2.3` 鈥?STM32N6 header format
+- `-align` 鈥?pad payload start to 0x400 (matches `ROM ORIGIN = 0x70100400` in the linker script)
 
 The flash external loader is `MX25UM25645G_ATK-CNN647B_ExtMemLoader.stldr` at the repo root.
 
 Wrapped as the **Sign Release** + **Flash Release (signed)** tasks.
 
-## ⚠️ XSPI1 init must NOT be re-run in Release builds
+## 鈿狅笍 XSPI1 init must NOT be re-run in Release builds
 
 `Appli/Core/Src/main.c` contains, in `USER CODE BEGIN PD`:
 
@@ -178,7 +175,7 @@ The condition is **deliberate**:
 - **Debug build (load-to-RAM via debugger)**: `DEBUG` is defined (set by
   `$<$<CONFIG:Debug>:DEBUG>` in `mx-generated.cmake`), so the `#define` does NOT take effect
   and `MX_XSPI1_Init()` runs normally. There's no FSBL stage, so XSPI1 is in reset default
-  state and the init is required — both for HyperRAM access and to keep XSPIM consistent
+  state and the init is required 鈥?both for HyperRAM access and to keep XSPIM consistent
   with what other peripheral inits expect.
 
 The block lives inside `USER CODE BEGIN/END PD`, so CubeMX regeneration preserves it.
@@ -188,7 +185,7 @@ The block lives inside `USER CODE BEGIN/END PD`, so CubeMX regeneration preserve
 `AWG_OSC.ioc` is the source of truth for peripheral init. Re-running CubeMX regenerates the
 `MX_*_Init()` functions and the per-peripheral files in `Appli/Core/Src` and `Appli/Core/Inc`.
 **All hand-written code must go between the `/* USER CODE BEGIN x */` and `/* USER CODE END x */`
-markers** — anything outside those blocks is overwritten on regeneration. The `mx-generated.cmake`
+markers** 鈥?anything outside those blocks is overwritten on regeneration. The `mx-generated.cmake`
 files are also regenerated (header says "Do not modify"); the top-level `CMakeLists.txt` and
 `Appli/CMakeLists.txt` are generated once and are safe to edit.
 
@@ -200,14 +197,13 @@ filesystem wrappers stay under `Appli/FatFs` and `Appli/FileSystem`.
 
 ## Architecture
 
-- **MCU / build mode**: STM32N647 Cortex-M55 with **Helium MVE** SIMD enabled (no `-mfpu=fpv5-d16` —
-  cortex-m55 default-enables MVE.fp + MVE.1; explicitly setting fpv5-d16 would suppress MVE).
+- **MCU / build mode**: STM32N647 Cortex-M55 with **Helium MVE** SIMD enabled (no `-mfpu=fpv5-d16` 鈥?  cortex-m55 default-enables MVE.fp + MVE.1; explicitly setting fpv5-d16 would suppress MVE).
   CMSE enabled (`-mcmse`). Multi-context type is `BOOT_FLASH` (see `mx-generated.cmake`). I-Cache
   and D-Cache are enabled first thing in `main()`.
 - **TrustZone**: This is the **secure** side. `Secure_nsclib/secure_nsc.h` declares the
   non-secure-callable surface (`SECURE_RegisterCallback`); `Appli/Core/Src/secure_nsc.c`
   implements it. `SystemIsolation_Config()` in `main.c` programs RIF/RIMC isolation and marks
-  peripherals + GPIO pins as secure/privileged — edit the GPIO attribute list there when adding pins.
+  peripherals + GPIO pins as secure/privileged 鈥?edit the GPIO attribute list there when adding pins.
 - **Peripheral init pattern**: `main()` calls `HAL_Init()` then a series of `MX_*_Init()` functions,
   each defined in its own file under `Appli/Core/Src/` (`gpio.c`, `spi.c`, `i2c.c`, `ltdc.c`,
   `dma2d.c`, `tim.c`, `usart.c`, `xspi.c`, `xspim.c`, `sdmmc.c`). After peripheral init, `main()`
@@ -215,7 +211,7 @@ filesystem wrappers stay under `Appli/FatFs` and `Appli/FileSystem`.
   Several Debug-only steps in `main()` are guarded by `#ifdef DEBUG` because they're FSBL's job in
   Release: `sys_clock_config_debug()` (PLL), `HyperRAM_Init` + memory-mapped enable, and zeroing
   `.EXTRAM`. Don't move these outside the guard. `sys_mpu_config()` runs in **both** Debug and
-  Release — FSBL doesn't configure MPU for the application, and skipping it leaves the screen
+  Release 鈥?FSBL doesn't configure MPU for the application, and skipping it leaves the screen
   white. **HyperRAM is configured Non-Cacheable.** A WB+WA experiment caused a deterministic
   BusFault on the first lv_timer_handler() call (precise fault, BFAR pointed to a small offset),
   the partial-line write bursts that the M55 D-cache can issue aren't supported by the XSPI
@@ -228,10 +224,10 @@ filesystem wrappers stay under `Appli/FatFs` and `Appli/FileSystem`.
   - **LVGL v9.0** lives unmodified in `lvgl-release-v9.0/`; the project's config is
     `LVGL/lv_conf.h` (found via `__has_include`, hence `LVGL/` on the include path). User code and
     LVGL fonts `#include "lvgl.h"` bare, so `LV_LVGL_H_INCLUDE_SIMPLE` is defined globally. The
-    porting layer lives in `Appli/UserLVGLPort/` (lv_port_disp.c, lv_port_indev.c) — moved out
+    porting layer lives in `Appli/UserLVGLPort/` (lv_port_disp.c, lv_port_indev.c) 鈥?moved out
     of `lvgl-release-v9.0/examples/porting/` so the project-owned port code is tracked and
     insulated from LVGL upgrades.
-  - **LVGL renders in PARTIAL mode**: two 800×48 RGB565 partial buffers in internal RAM (cacheable),
+  - **LVGL renders in PARTIAL mode**: two 800脳48 RGB565 partial buffers in internal RAM (cacheable),
     `disp_flush` does `SCB_CleanDCache_by_Addr` on the partial then DMA2D M2M into the matching
     rectangle of `g_ltdc_lcd_framebuf` in HyperRAM. CPU writes go to fast internal SRAM; DMA2D
     moves to HyperRAM in the background; LTDC scan is unaware of the swap. Tearing on rapid
@@ -239,42 +235,41 @@ filesystem wrappers stay under `Appli/FatFs` and `Appli/FileSystem`.
     in HyperRAM unless you're prepared for the HyperBus contention that drove the rewrite.
   - **LVGL Helium SIMD backend**: `LV_USE_DRAW_SW_ASM = LV_DRAW_SW_ASM_HELIUM` +
     `LV_USE_DRAW_ARM2D_SYNC = 1`. Routes fill/blend/blit through `vendor/Arm-2D` (v1.2.6)
-    against `vendor/CMSIS-DSP` (v1.17.0, Source/FastMathFunctions + Source/CommonTables only —
-    `--gc-sections` strips the unused). Arm-2D sources are compiled with `-flax-vector-conversions`
+    against `vendor/CMSIS-DSP` (v1.17.0, Source/FastMathFunctions + Source/CommonTables only 鈥?    `--gc-sections` strips the unused). Arm-2D sources are compiled with `-flax-vector-conversions`
     because the vendor code uses implicit MVE vector type conversions that GCC 14's strict ACLE
     rejects. The trim list (Examples, Tests, Helper, vexp/vlog/vinverse, *F16) is in
-    `Appli/CMakeLists.txt` — not a hand-edit list, just glob filters.
-  - **LVGL tick** is **not** SysTick — it's **TIM3** at 1 kHz. `HAL_TIM_Base_Start_IT(&htim3)` in
+    `Appli/CMakeLists.txt` 鈥?not a hand-edit list, just glob filters.
+  - **LVGL tick** is **not** SysTick 鈥?it's **TIM3** at 1 kHz. `HAL_TIM_Base_Start_IT(&htim3)` in
     `main.c`; the period-elapsed callback in `stm32n6xx_it.c` calls `lv_tick_inc(1)`.
   - **LVGL heap** runs in `LV_STDLIB_CUSTOM` mode: `BSP/SYS/lvgl_heap.c` wires LVGL's `lv_malloc_core`
     etc. to LVGL's own TLSF allocator over a pool the linker sizes (`_lvgl_heap_start/_end` at the
     tail of `.EXTRAM`). `lv_tlsf.c` is force-compiled despite its `LV_STDLIB_BUILTIN` gate (see the
     `set_source_files_properties` override in `Appli/CMakeLists.txt`).
-- **User_UI — application GUI (MVP architecture)**: `ui_app_init()` / `ui_app_update()` (`User_UI/ui_app.c`)
+- **User_UI 鈥?application GUI (MVP architecture)**: `ui_app_init()` / `ui_app_update()` (`User_UI/ui_app.c`)
   are the only entry points `main.c` knows about; they fan out through `presenters/presenter_global.c`.
   Layout is `models/` (state + business logic, mostly still scaffolding), `views/` (LVGL widget
-  trees), `presenters/` (wire models↔views, register event handlers), plus `common/` (helpers,
+  trees), `presenters/` (wire models鈫攙iews, register event handlers), plus `common/` (helpers,
   `ui_conf.h` colors/units/channel enums) and `assets/` (fonts, images as C arrays). The three
-  fan-out functions in `presenter_global.c` — `presenter_all_modules_init` (calls
-  `view_all_modules_init`), `_update`, `_event_init` — are the registration hubs: a new UI module
+  fan-out functions in `presenter_global.c` 鈥?`presenter_all_modules_init` (calls
+  `view_all_modules_init`), `_update`, `_event_init` 鈥?are the registration hubs: a new UI module
   gets added in all three. `view_all_modules_init()` (`views/view_settings.c`) builds the single
   `oscilloscope_screen` and adds each module's widgets to it. Modules cover OSC waveform + toolbars
   (vertical/horizontal/trigger/cursors), AWG signal-generator bar + modal, DWM multimeter bar, sidebar
   nav, and measurement modals.
 - **Hardware peripherals in use** (from `.ioc`): LTDC + DMA2D (display), XSPI1 + XSPIM (HyperRAM
-  via Octa SPI), SDMMC2 (SD card), I2C4, TIM3, USART1/USART2, SPI2–SPI5 (all master). PD14/PD4 are
+  via Octa SPI), SDMMC2 (SD card), I2C4, TIM3, USART1/USART2, SPI2鈥揝PI5 (all master). PD14/PD4 are
   owned by the capacitive-touch software I2C bus in `BSP/TOUCH/ctiic.*`; do not initialize I2C2 in
   the main boot path or reconfigure those pins away from touch. `BSP/SI5351/` is retained only as an
   archived, disabled driver from an earlier external-clock experiment. Named GPIO nets also include
-  a **WIFI** module (`WIFI_EN`, `WIFI_RST`, `WIFI_IO0/IO2`). Two onboard LEDs: **LED0** on PG10,
+  an **Ai-WB2-01S WIFI** module on USART2/Combo-AT (`AIWB2_EN`, `AIWB2_RST`, `AIWB2_IO0/IO2`). Two onboard LEDs: **LED0** on PG10,
   **LED1** on PE10.
-- **Linker scripts** — selected automatically in `Appli/CMakeLists.txt` based on `CMAKE_BUILD_TYPE`:
-  - **Debug** → `STM32N647XX_LRUN_RAMxspi1.ld`: code in internal RAM at `0x34000400`,
+- **Linker scripts** 鈥?selected automatically in `Appli/CMakeLists.txt` based on `CMAKE_BUILD_TYPE`:
+  - **Debug** 鈫?`STM32N647XX_LRUN_RAMxspi1.ld`: code in internal RAM at `0x34000400`,
     `EXTRAM` region for HyperRAM at `0x90000000`. Used for load-and-run via debugger.
-  - **Release** → `STM32N647XX_ROMxspi2_RAMxspi1.ld`: code XIP from XSPI2 Flash at `0x70100400`
+  - **Release** 鈫?`STM32N647XX_ROMxspi2_RAMxspi1.ld`: code XIP from XSPI2 Flash at `0x70100400`
     (note the `0x400` offset for the signing header), data RAM at `0x34000000`,
     `EXTRAM` HyperRAM at `0x90000000`.
-- **HAL drivers**: `Drivers/STM32N6xx_HAL_Driver` and CMSIS in `Drivers/CMSIS` — vendor code, do not
+- **HAL drivers**: `Drivers/STM32N6xx_HAL_Driver` and CMSIS in `Drivers/CMSIS` 鈥?vendor code, do not
   modify. Only the HAL modules listed in `Appli/mx-generated.cmake` (`STM32_Drivers_Src`) are
   compiled.
 
@@ -286,22 +281,22 @@ filesystem wrappers stay under `Appli/FatFs` and `Appli/FileSystem`.
 
 ## See also
 
-- `docs/BUILD_AND_FLASH.md` — operator-level guide: every task, every flag, troubleshooting,
+- `docs/BUILD_AND_FLASH.md` 鈥?operator-level guide: every task, every flag, troubleshooting,
   recovery procedures (SWD wedges, "halt failed" GDB issues, etc.).
-- `docs/DEBUG.md` — F5 breakpoint debugging in VS Code / Cursor: OpenOCD + Cortex-Debug +
+- `docs/DEBUG.md` 鈥?F5 breakpoint debugging in VS Code / Cursor: OpenOCD + Cortex-Debug +
   xPack OpenOCD 0.12.0-7 one-time setup, launch.json launch-sequence walkthrough, the N6
   software-breakpoint leak trap, troubleshooting. ST-LINK GDB Server 7.13.0 is not viable
-  on this chip in our environment — see DEBUG.md for the dead-ends we ruled out.
-- `docs/ARCHITECTURE_DISPLAY_STACK.md` — why the display stack is shaped the way it is
+  on this chip in our environment 鈥?see DEBUG.md for the dead-ends we ruled out.
+- `docs/ARCHITECTURE_DISPLAY_STACK.md` 鈥?why the display stack is shaped the way it is
   (PARTIAL + DMA2D + internal-RAM partial buffer + Helium MVE via Arm-2D), what was tried
   and rejected (EXTRAM Cacheable, deferred peripheral init), and the checklist before
   changing anything in this area.
-- `docs/SPI_FPGA_GPDMA.md` — SPI2–SPI5 to FPGA over GPDMA1, DMA channel mapping,
+- `docs/SPI_FPGA_GPDMA.md` 鈥?SPI2鈥揝PI5 to FPGA over GPDMA1, DMA channel mapping,
   `.noncacheable` buffer requirements, startup-test macro, and the verified FPGA test flow.
 - `docs/superpowers/specs/2026-05-31-startup-time-optimization-design.md` +
-  `docs/superpowers/plans/2026-05-31-startup-time-optimization.md` — full record of the
+  `docs/superpowers/plans/2026-05-31-startup-time-optimization.md` 鈥?full record of the
   startup-time optimization work including the failed Task 6 (HyperRAM Cacheable) for
   posterity.
-- `开发流程 Step-by-Step _ 正点原子在线文档.html` — Alientek's official ATK-CNN647B tutorial
+- `寮€鍙戞祦绋?Step-by-Step _ 姝ｇ偣鍘熷瓙鍦ㄧ嚎鏂囨。.html` 鈥?Alientek's official ATK-CNN647B tutorial
   (CubeIDE-flavored; we use VS Code + CubeCLT instead, but the linker scripts and signing
   flow translate directly).

@@ -31,29 +31,23 @@ set(AD9288_SCOPE_STARTUP_TEST 0 CACHE STRING "Run AD9288 scope/capture startup t
 set(AD9288_TEST_SPI_BUS 4 CACHE STRING "AD9288 scope startup test FPGA SPI bus: 2, 3, 4, or 5")
 set(FS_SDNAND_STARTUP_TEST 0 CACHE STRING "Run SD NAND FatFs startup test")
 set(FS_SDNAND_STARTUP_FORMAT_ON_FAIL 0 CACHE STRING "Format SD NAND when startup test sees no filesystem")
-set(ESP8266_STARTUP_TEST 0 CACHE STRING "Run ESP8266 AT startup test over USART2")
-set(ESP8266_TCP_SERVER_TEST 0 CACHE STRING "Run ESP8266 TCP echo server startup test")
-set(ESP8266_TCP_CONTROL_DEMO 0 CACHE STRING "Run ESP8266 SoftAP TCP control demo")
-set(ESP8266_LUA_SERVICE 0 CACHE STRING "Run ESP8266 WiFi Lua script service")
-set(ESP8266_TCP_TEST_MODE 2 CACHE STRING "ESP8266 TCP test mode: 1=SoftAP, 2=STA")
-set(ESP8266_TCP_TEST_STA_SSID "" CACHE STRING "ESP8266 TCP test STA Wi-Fi SSID")
-set(ESP8266_TCP_TEST_STA_PASSWORD "" CACHE STRING "ESP8266 TCP test STA Wi-Fi password")
-set(ESP8266_UART_BAUDRATE 460800 CACHE STRING "ESP8266 runtime USART2 baudrate after AT handshake")
+set(AIWB2_STARTUP_TEST 0 CACHE STRING "Run Ai-WB2-01S AT/STA startup test over USART2")
+set(AIWB2_LUA_SERVICE 0 CACHE STRING "Run Ai-WB2-01S WiFi Lua script service")
+set(AIWB2_TCP_TEST_MODE 2 CACHE STRING "Ai-WB2-01S TCP test mode: 2=STA")
+set(AIWB2_TCP_TEST_STA_SSID "" CACHE STRING "Ai-WB2-01S STA Wi-Fi SSID")
+set(AIWB2_TCP_TEST_STA_PASSWORD "" CACHE STRING "Ai-WB2-01S STA Wi-Fi password")
+set(AIWB2_STARTUP_BAUDRATE 115200 CACHE STRING "Ai-WB2-01S USART2 baudrate used for the first AT handshake")
+set(AIWB2_UART_BAUDRATE 115200 CACHE STRING "Ai-WB2-01S runtime USART2 baudrate after AT handshake")
 set(FPGA_SPI_GPDMA_A_SPI_BUS 2 CACHE STRING "FPGA SPI/GPDMA startup test channel A bus: 2, 3, 4, or 5")
 set(FPGA_SPI_GPDMA_B_SPI_BUS 3 CACHE STRING "FPGA SPI/GPDMA startup test channel B bus: 2, 3, 4, or 5")
 
-math(EXPR _esp8266_tcp_service_count
-     "${ESP8266_TCP_SERVER_TEST} + ${ESP8266_TCP_CONTROL_DEMO} + ${ESP8266_LUA_SERVICE}")
-if(_esp8266_tcp_service_count GREATER 1)
-    message(FATAL_ERROR "ESP8266_TCP_SERVER_TEST, ESP8266_TCP_CONTROL_DEMO, and ESP8266_LUA_SERVICE are mutually exclusive")
-endif()
 
 # Enable compile command to ease indexing with e.g. clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 
 # Compiler options
 # -mcpu=cortex-m55 default-enables MVE.fp + MVE.1 (Helium SIMD).
-# Explicitly setting -mfpu=fpv5-d16 SUPPRESSES MVE â€” only standard FPv5
+# Explicitly setting -mfpu=fpv5-d16 SUPPRESSES MVE â€?only standard FPv5
 # scalar FPU survives. Removed so __ARM_FEATURE_MVE is defined and Arm-2D's
 # Helium codepaths activate. The default cortex-m55 FPU configuration
 # already provides FPv5 + MVE.fp, so we don't lose scalar FP capability.
@@ -111,14 +105,13 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     AD9288_TEST_SPI_BUS=${AD9288_TEST_SPI_BUS}
     FS_SDNAND_STARTUP_TEST=${FS_SDNAND_STARTUP_TEST}
     FS_SDNAND_STARTUP_FORMAT_ON_FAIL=${FS_SDNAND_STARTUP_FORMAT_ON_FAIL}
-    ESP8266_STARTUP_TEST=${ESP8266_STARTUP_TEST}
-    ESP8266_TCP_SERVER_TEST=${ESP8266_TCP_SERVER_TEST}
-    ESP8266_TCP_CONTROL_DEMO=${ESP8266_TCP_CONTROL_DEMO}
-    ESP8266_LUA_SERVICE=${ESP8266_LUA_SERVICE}
-    ESP8266_TCP_TEST_MODE=${ESP8266_TCP_TEST_MODE}
-    ESP8266_TCP_TEST_STA_SSID="${ESP8266_TCP_TEST_STA_SSID}"
-    ESP8266_TCP_TEST_STA_PASSWORD="${ESP8266_TCP_TEST_STA_PASSWORD}"
-    ESP8266_UART_BAUDRATE=${ESP8266_UART_BAUDRATE}
+    AIWB2_STARTUP_TEST=${AIWB2_STARTUP_TEST}
+    AIWB2_LUA_SERVICE=${AIWB2_LUA_SERVICE}
+    AIWB2_TCP_TEST_MODE=${AIWB2_TCP_TEST_MODE}
+    AIWB2_TCP_TEST_STA_SSID="${AIWB2_TCP_TEST_STA_SSID}"
+    AIWB2_TCP_TEST_STA_PASSWORD="${AIWB2_TCP_TEST_STA_PASSWORD}"
+    AIWB2_STARTUP_BAUDRATE=${AIWB2_STARTUP_BAUDRATE}
+    AIWB2_UART_BAUDRATE=${AIWB2_UART_BAUDRATE}
 )
 
 if(CMAKE_BUILD_TYPE STREQUAL "FastDebug")
@@ -128,11 +121,11 @@ endif()
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
 
-# BSP â€” Alientek ATK-CNN647B peripheral drivers under <root>/BSP/<NAME>/.
+# BSP â€?Alientek ATK-CNN647B peripheral drivers under <root>/BSP/<NAME>/.
 # Add a folder name to BSP_MODULES to enable its sources and headers. BSP/ itself
 # is on the include path, plus each enabled module folder, so user code can use
-# either Alientek style â€” `#include "./RGBLCD/rgblcd.h"` â€” or the bare-name style
-# the BSP sources use internally â€” `#include "rgblcd.h"`.
+# either Alientek style â€?`#include "./RGBLCD/rgblcd.h"` â€?or the bare-name style
+# the BSP sources use internally â€?`#include "rgblcd.h"`.
 #
 # The vendor BSP drop has ~40 drivers; many reference HAL modules not enabled
 # in this project's .ioc (ADC, DTS, IWDG, FDCAN, SAI, FMC) or external add-on
@@ -150,7 +143,7 @@ set(BSP_MODULES
     TOUCH
     EEPROM
     SD_NAND
-    ESP8266
+    AiWB2
 )
 
 set(BSP_SOURCES "")
@@ -166,23 +159,23 @@ foreach(_mod IN LISTS BSP_MODULES)
 endforeach()
 
 # Per-file exclusions (header still on include path, just not compiled standalone):
-#   lcd_ex.c             â€” `#include`d into lcd.c (Alientek pattern); compiling
+#   lcd_ex.c             â€?`#include`d into lcd.c (Alientek pattern); compiling
 #                          it separately would produce duplicate symbols.
-#   norflash_by25fq128el.c â€” driver for a different SPI-NOR chip; the board has
+#   norflash_by25fq128el.c â€?driver for a different SPI-NOR chip; the board has
 #                          MX25UM25645G, so only norflash_mx25um25645g.c applies.
-#   extmem_user_driver.c â€” needs ST's external-memory-loader add-on pack
+#   extmem_user_driver.c â€?needs ST's external-memory-loader add-on pack
 #                          (stm32_extmem.h), which isn't vendored here.
 list(FILTER BSP_SOURCES EXCLUDE REGEX "/lcd_ex\\.c$")
 list(FILTER BSP_SOURCES EXCLUDE REGEX "/norflash_by25fq128el\\.c$")
 list(FILTER BSP_SOURCES EXCLUDE REGEX "/extmem_user_driver\\.c$")
 
-# LVGL â€” full v9.0 release at <root>/lvgl-release-v9.0/, configured via
+# LVGL â€?full v9.0 release at <root>/lvgl-release-v9.0/, configured via
 # <root>/LVGL/lv_conf.h. Two include paths are needed:
 #   - LVGL/                : carries our project-specific lv_conf.h, which
 #                            LVGL's lv_conf_internal.h finds via __has_include().
 #   - lvgl-release-v9.0/   : LVGL's own font files do bare `#include "lvgl.h"`.
 #   - ${LVGL_COMPAT_DIR}/  : User_UI sources do `#include "lvgl/lvgl.h"` and
-#                            `#include "lvgl/src/lv_conf_internal.h"` â€” those
+#                            `#include "lvgl/src/lv_conf_internal.h"` â€?those
 #                            paths don't exist under our drop layout, so we
 #                            generate forwarder headers under the build dir
 #                            that re-include the real headers. User_UI sees
@@ -205,7 +198,7 @@ file(GLOB_RECURSE LVGL_SOURCES CONFIGURE_DEPENDS "${LVGL_ROOT}/src/*.c")
 # Exclude platform drivers and GPU backends we don't use. Their headers are
 # guarded by #if LV_USE_*, but their .c files reference OS headers (SDL.h,
 # X11/Xlib.h, windows.h, fcntl.h on POSIX, etc.) that don't exist in our
-# bare-metal toolchain. Disabling LV_USE_* in lv_conf.h is not enough â€”
+# bare-metal toolchain. Disabling LV_USE_* in lv_conf.h is not enough â€?
 # the compiler still parses includes before evaluating #if guards.
 list(FILTER LVGL_SOURCES EXCLUDE REGEX "/libs/thorvg/")
 list(FILTER LVGL_SOURCES EXCLUDE REGEX "/others/vg_lite_tvg/")
@@ -231,7 +224,7 @@ set_source_files_properties(
     PROPERTIES COMPILE_DEFINITIONS "LV_USE_STDLIB_MALLOC=LV_STDLIB_BUILTIN"
 )
 
-# Arm-2D â€” ARM official Helium SIMD acceleration library. Vendored under
+# Arm-2D â€?ARM official Helium SIMD acceleration library. Vendored under
 # vendor/Arm-2D/ at v1.2.6. Used by LVGL's Helium blend backend
 # (lv_blend_helium.h includes lv_blend_arm2d.h, gated by LV_USE_DRAW_ARM2D_SYNC).
 # A user-supplied arm_2d_cfg.h is required by arm_2d_features.h; we copied
@@ -243,7 +236,7 @@ file(GLOB_RECURSE ARM2D_SOURCES CONFIGURE_DEPENDS
 
 # Arm-2D's Helium codepaths (e.g. __arm_2d_utils_helium.h, __arm_2d_paving_helium.h)
 # rely on implicit conversions between MVE vector types of equal bit-width
-# (uint16x8_t â†” uint32x4_t â†” int8x16_t etc.). armclang accepts these by default;
+# (uint16x8_t â†?uint32x4_t â†?int8x16_t etc.). armclang accepts these by default;
 # GCC 14 rejects them under strict ACLE rules. -flax-vector-conversions tells
 # GCC to allow them, which is the documented escape hatch for vendor code that
 # predates GCC's strictness. Apply ONLY to Arm-2D sources to keep the rest of
@@ -251,7 +244,7 @@ file(GLOB_RECURSE ARM2D_SOURCES CONFIGURE_DEPENDS
 set_source_files_properties(${ARM2D_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-flax-vector-conversions")
 
-# CMSIS-DSP â€” Arm-2D's __arm_2d_math.h unconditionally includes arm_math.h
+# CMSIS-DSP â€?Arm-2D's __arm_2d_math.h unconditionally includes arm_math.h
 # from CMSIS-DSP for fixed-point helpers. Vendored under vendor/CMSIS-DSP/
 # at v1.17.0. Most CMSIS-DSP symbols Arm-2D touches are __STATIC_FORCEINLINE
 # in headers, but Arm-2D's transform path links against arm_sin_q31 /
@@ -261,11 +254,11 @@ set_source_files_properties(${ARM2D_SOURCES} PROPERTIES
 # arm_math_types.h.
 #
 # Excluded from compilation:
-#   *_f16 / *F16 â€” require __fp16 / _Float16 not enabled in our toolchain
-#   arm_vexp_*  / arm_vlog_*  â€” vendor-specific vector exp/log helpers
+#   *_f16 / *F16 â€?require __fp16 / _Float16 not enabled in our toolchain
+#   arm_vexp_*  / arm_vlog_*  â€?vendor-specific vector exp/log helpers
 #                              not needed by Arm-2D and bring in extra
 #                              headers we'd otherwise have to vendor.
-#   CommonTables.c / FastMathFunctions.c â€” "all-in-one" #include aggregators
+#   CommonTables.c / FastMathFunctions.c â€?"all-in-one" #include aggregators
 #                              that duplicate symbols already in the per-
 #                              function .c files we glob.
 # *.c files NOT used by Arm-2D will be stripped by --gc-sections.
@@ -278,7 +271,7 @@ list(FILTER CMSIS_DSP_FAST_MATH EXCLUDE REGEX "_f16\\.c$|F16\\.c$|arm_vexp_|arm_
 list(FILTER CMSIS_DSP_TABLES    EXCLUDE REGEX "_f16\\.c$|F16\\.c$|/CommonTables\\.c$")
 set(CMSIS_DSP_SOURCES ${CMSIS_DSP_FAST_MATH} ${CMSIS_DSP_TABLES})
 
-# LVGL porting layer â€” project-owned, lives under Appli/UserLVGLPort/.
+# LVGL porting layer â€?project-owned, lives under Appli/UserLVGLPort/.
 # Previously sourced from lvgl-release-v9.0/examples/porting/, but those are
 # upstream templates living under a directory excluded from version control
 # (.gitignore). Moving the port source into Appli/ lets it be tracked, and
@@ -286,11 +279,11 @@ set(CMSIS_DSP_SOURCES ${CMSIS_DSP_FAST_MATH} ${CMSIS_DSP_TABLES})
 # silently lose them.
 #
 # LVGL has no tick template; tick is wired in stm32n6xx_it.c (TIM3 period
-# callback â†’ lv_tick_inc(1)) and TIM3 is started in main.c.
+# callback â†?lv_tick_inc(1)) and TIM3 is started in main.c.
 set(LVGL_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/UserLVGLPort")
 file(GLOB LVGL_PORT_SOURCES CONFIGURE_DEPENDS "${LVGL_PORT_DIR}/*.c")
 
-# UserShims â€” bare-metal replacements for hosted-libc symbols pulled in by
+# UserShims â€?bare-metal replacements for hosted-libc symbols pulled in by
 # headers we can't modify. Currently:
 #   - pthread.h / pthread.c: shadows newlib's <pthread.h> (which is gated off
 #     in nano profile and links to a nonexistent libpthread). User_UI's
@@ -375,7 +368,7 @@ set(THREADX_SOURCES
     ${THREADX_APP_SOURCES}
 )
 
-# User_UI â€” application GUI layer (MVP architecture). Entry points are
+# User_UI â€?application GUI layer (MVP architecture). Entry points are
 # ui_kernel_init() / ui_kernel_tick() in core/ui_kernel.c. Modules self-register
 # via UI_MODULE_REGISTER constructor attribute, so __libc_init_array runs them
 # before main() reaches ui_kernel_init().

@@ -8,6 +8,7 @@
 #include "data/osc_measure_calc.h"
 #include "data/osc_wave_source.h"
 #include "bridge/ui_fpga_backend.h"
+#include "aiwb2_lua_service.h"
 #include "core/ui_module.h"
 #include "../models/model_osc_wave_display.h"
 #include "views/view_measure_result_strip.h"
@@ -181,7 +182,7 @@ static void view_osc_wave_display_create_perf_label(lv_obj_t *parent)
 
     s_perf_label = lv_label_create(lv_layer_top());
     lv_label_set_text(s_perf_label, "FPGA --");
-    lv_obj_set_size(s_perf_label, 132, 18);
+    lv_obj_set_size(s_perf_label, 280, 18);
     lv_obj_set_pos(s_perf_label, 6, 4);
     lv_obj_set_style_bg_opa(s_perf_label, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_left(s_perf_label, 4, 0);
@@ -205,12 +206,19 @@ static void view_osc_wave_display_update_perf_label(void)
     if (s_last_tick != 0 && now - s_last_tick < 1000U) return;
     s_last_tick = now;
 
-    char text[24];
-    if (g_ui_fpga_backend_fpga_version_valid) {
-        snprintf(text, sizeof(text), "FPGA v0x%08lX",
-                 (unsigned long)g_ui_fpga_backend_fpga_version);
+    char wifi[24];
+    if (g_aiwb2_lua_service_sta_ip[0] != '\0') {
+        snprintf(wifi, sizeof(wifi), " %s", (const char *)g_aiwb2_lua_service_sta_ip);
     } else {
-        snprintf(text, sizeof(text), "FPGA --");
+        snprintf(wifi, sizeof(wifi), " WiFi --");
+    }
+
+    char text[48];
+    if (g_ui_fpga_backend_fpga_version_valid) {
+        snprintf(text, sizeof(text), "FPGA v0x%08lX%s",
+                 (unsigned long)g_ui_fpga_backend_fpga_version, wifi);
+    } else {
+        snprintf(text, sizeof(text), "FPGA --%s", wifi);
     }
     lv_label_set_text(s_perf_label, text);
     lv_obj_move_foreground(s_perf_label);

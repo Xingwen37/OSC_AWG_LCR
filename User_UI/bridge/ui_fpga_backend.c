@@ -115,6 +115,8 @@ volatile uint32_t g_ui_fpga_backend_selected_bus;
 volatile uint32_t g_ui_fpga_backend_probe_bus;
 volatile uint32_t g_ui_fpga_backend_probe_attempts;
 volatile uint32_t g_ui_fpga_backend_probe_debug[12];
+volatile uint32_t g_ui_fpga_backend_sample_clock_hz;
+volatile uint32_t g_ui_fpga_backend_sample_clock_valid;
 volatile uint32_t g_ui_fpga_backend_last_scope_status;
 volatile uint32_t g_ui_fpga_backend_last_scope_count;
 volatile int32_t g_ui_fpga_backend_last_a_min;
@@ -160,7 +162,11 @@ void ui_fpga_backend_config_default(ui_fpga_backend_config_t *config)
     config->default_bus = FPGA_AXIL_BUS_SPI4;
     config->awg_bus = FPGA_AXIL_BUS_SPI4;
     config->osc_bus = FPGA_AXIL_BUS_SPI4;
-    config->dac_bus = FPGA_AXIL_BUS_SPI2;
+    /* 2026-07-08: DAC8562 traffic moved off SPI2 - the SPI2 link started
+     * failing (frame-level SPI errors) after the AWG-to-AD9288 rewiring;
+     * every SPI host reaches the same CSR window, so SPI4 works fine.
+     * Restore SPI2 once the physical link is verified. */
+    config->dac_bus = FPGA_AXIL_BUS_SPI4;
 }
 
 void ui_fpga_backend_set_config(const ui_fpga_backend_config_t *config)
@@ -258,15 +264,16 @@ static HAL_StatusTypeDef verify_identity(fpga_axil_channel_t *ch)
         return HAL_ERROR;
     }
 
-    if (read32(ch, AC7100B_AD_DA_REG_SAMPLE_CLOCK_HZ, &clock_hz) != HAL_OK)
+    if (read32(ch, AC7100B_AD_DA_REG_SAMPLE_CLOCK_HZ, &clock_hz) == HAL_OK)
     {
-        g_ui_fpga_backend_last_error = UI_FPGA_ERR_CLOCK;
-        return HAL_ERROR;
+        g_ui_fpga_backend_sample_clock_hz = clock_hz;
+        g_ui_fpga_backend_sample_clock_valid =
+            (clock_hz == AC7100B_AD_DA_SAMPLE_CLOCK_100M) ? 1U : 0U;
     }
-    if (clock_hz != AC7100B_AD_DA_SAMPLE_CLOCK_100M)
+    else
     {
-        g_ui_fpga_backend_last_error = UI_FPGA_ERR_CLOCK;
-        return HAL_ERROR;
+        g_ui_fpga_backend_sample_clock_hz = 0U;
+        g_ui_fpga_backend_sample_clock_valid = 0U;
     }
 
     return HAL_OK;

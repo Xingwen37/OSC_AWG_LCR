@@ -1,22 +1,11 @@
-# Lua Runtime
+﻿# Lua Runtime
 
-本文档固化 MCU Lua runtime 的当前能力、资源边界、USART1/WiFi 运维入口和仪器自动化 API。实现代码位于 `Appli/LuaEngine/`，官方 Lua 源码位于 `vendor/lua-5.4.8/`。
-
-## 当前状态
-
-- Lua 版本：Lua.org 官方 Lua 5.4.8。
-- 运行模型：Lua service 是长期 ThreadX 服务线程；每次 run 创建新的 Lua state，运行结束销毁。
-- 脚本来源：默认 `1:/lua/main.lua`；支持 USART1 或 ESP8266 WiFi TCP 上传到 `1:/lua` / `1:/tmp/lua` 后选择运行；保留内置 selftest。
-- 安全库：只手动注册 base/table/string/coroutine 和项目 binding；不调用 `luaL_openlibs()`。
-- 禁止库：不开放 Lua `io`、`os`、`package`、`debug`。
-- 调度边界：Lua 只在 Lua 线程运行，不在 ISR、DMA callback、LVGL timer 中执行。
-- 时间层：TIM4 是 Lua runtime 专用 1 ms timebase，当前 APB1 100 MHz 下配置为 `PSC=99`、`ARR=999`。
-- 资源：Lua heap 128 KiB，Lua thread stack 8 KiB，Lua shell stack 4 KiB。
-
+鏈枃妗ｅ浐鍖?MCU Lua runtime 鐨勫綋鍓嶈兘鍔涖€佽祫婧愯竟鐣屻€乁SART1/WiFi 杩愮淮鍏ュ彛鍜屼华鍣ㄨ嚜鍔ㄥ寲 API銆傚疄鐜颁唬鐮佷綅浜?`Appli/LuaEngine/`锛屽畼鏂?Lua 婧愮爜浣嶄簬 `vendor/lua-5.4.8/`銆?
+## 褰撳墠鐘舵€?
+- Lua 鐗堟湰锛歀ua.org 瀹樻柟 Lua 5.4.8銆?- 杩愯妯″瀷锛歀ua service 鏄暱鏈?ThreadX 鏈嶅姟绾跨▼锛涙瘡娆?run 鍒涘缓鏂扮殑 Lua state锛岃繍琛岀粨鏉熼攢姣併€?- 鑴氭湰鏉ユ簮锛氶粯璁?`1:/lua/main.lua`锛涙敮鎸?USART1 鎴?AIWB2 WiFi TCP 涓婁紶鍒?`1:/lua` / `1:/tmp/lua` 鍚庨€夋嫨杩愯锛涗繚鐣欏唴缃?selftest銆?- 瀹夊叏搴擄細鍙墜鍔ㄦ敞鍐?base/table/string/coroutine 鍜岄」鐩?binding锛涗笉璋冪敤 `luaL_openlibs()`銆?- 绂佹搴擄細涓嶅紑鏀?Lua `io`銆乣os`銆乣package`銆乣debug`銆?- 璋冨害杈圭晫锛歀ua 鍙湪 Lua 绾跨▼杩愯锛屼笉鍦?ISR銆丏MA callback銆丩VGL timer 涓墽琛屻€?- 鏃堕棿灞傦細TIM4 鏄?Lua runtime 涓撶敤 1 ms timebase锛屽綋鍓?APB1 100 MHz 涓嬮厤缃负 `PSC=99`銆乣ARR=999`銆?- 璧勬簮锛歀ua heap 128 KiB锛孡ua thread stack 8 KiB锛孡ua shell stack 4 KiB銆?
 ## USART1 Shell
 
-USART1 是 CH340 调试口，shell 只调用 Lua service C API，不执行任意 Lua 代码。
-
+USART1 鏄?CH340 璋冭瘯鍙ｏ紝shell 鍙皟鐢?Lua service C API锛屼笉鎵ц浠绘剰 Lua 浠ｇ爜銆?
 ```text
 help
 lua run [path] [timeout=<ms>]
@@ -37,26 +26,17 @@ lua rm <path>
 lua selftest
 ```
 
-路径规则：
-- 脚本根目录固定为 `1:/lua` 和 `1:/tmp/lua`。
-- 相对路径默认映射到 `1:/lua`。
-- 拒绝 `..`、反斜杠、控制字符、非白名单根目录和非 `.lua` 上传/删除目标。
-- `lua put` 使用 size + CRC32 + 分块 ACK；先写 `<target>.part`，校验成功后 rename。
-- 单脚本上传上限 32 KiB；默认拒绝覆盖，带 `force` 才覆盖。
+璺緞瑙勫垯锛?- 鑴氭湰鏍圭洰褰曞浐瀹氫负 `1:/lua` 鍜?`1:/tmp/lua`銆?- 鐩稿璺緞榛樿鏄犲皠鍒?`1:/lua`銆?- 鎷掔粷 `..`銆佸弽鏂滄潬銆佹帶鍒跺瓧绗︺€侀潪鐧藉悕鍗曟牴鐩綍鍜岄潪 `.lua` 涓婁紶/鍒犻櫎鐩爣銆?- `lua put` 浣跨敤 size + CRC32 + 鍒嗗潡 ACK锛涘厛鍐?`<target>.part`锛屾牎楠屾垚鍔熷悗 rename銆?- 鍗曡剼鏈笂浼犱笂闄?32 KiB锛涢粯璁ゆ嫆缁濊鐩栵紝甯?`force` 鎵嶈鐩栥€?
+## AIWB2 WiFi Lua Service
 
-## ESP8266 WiFi Lua Service
-
-WiFi Lua service 是 USART1 shell 之外的远程运维入口，使用 ESP8266、USART2 RX DMA、AT parser 和 TCP server transport。它不做 HTTP、不做 Lua REPL、不执行 TCP 即时 Lua 代码；上传脚本必须落盘、CRC32 校验并通过白名单路径检查后，才能用 `LUA:RUN` 选择运行。
-
-启用方式：
-
+WiFi Lua service 鏄?USART1 shell 涔嬪鐨勮繙绋嬭繍缁村叆鍙ｏ紝浣跨敤 AIWB2銆乁SART2 RX DMA銆丄T parser 鍜?TCP server transport銆傚畠涓嶅仛 HTTP銆佷笉鍋?Lua REPL銆佷笉鎵ц TCP 鍗虫椂 Lua 浠ｇ爜锛涗笂浼犺剼鏈繀椤昏惤鐩樸€丆RC32 鏍￠獙骞堕€氳繃鐧藉悕鍗曡矾寰勬鏌ュ悗锛屾墠鑳界敤 `LUA:RUN` 閫夋嫨杩愯銆?
+鍚敤鏂瑰紡锛?
 ```powershell
-cmake --preset Debug -DESP8266_LUA_SERVICE=1 -DESP8266_TCP_CONTROL_DEMO=0 -DESP8266_TCP_SERVER_TEST=0 -DESP8266_TCP_TEST_MODE=2 -DESP8266_TCP_TEST_STA_SSID="<ssid>" -DESP8266_TCP_TEST_STA_PASSWORD="<password>"
+cmake --preset Debug -DAIWB2_LUA_SERVICE=1 -DAIWB2_TCP_TEST_MODE=2 -DAIWB2_TCP_TEST_STA_SSID="<ssid>" -DAIWB2_TCP_TEST_STA_PASSWORD="<password>"
 cmake --build --preset Debug
 ```
 
-TCP 端口默认 `5000`，首版默认 STA 模式，凭据仍由 CMake 编译期变量提供。基础命令包括：
-
+TCP 绔彛榛樿 `5000`锛岄鐗堥粯璁?STA 妯″紡锛屽嚟鎹粛鐢?CMake 缂栬瘧鏈熷彉閲忔彁渚涖€傚熀纭€鍛戒护鍖呮嫭锛?
 ```text
 PING
 STATUS
@@ -72,38 +52,22 @@ LUA:STAT <path>
 LUA:PUT <path.lua> size=<bytes> crc=<hex> [force]
 ```
 
-PC 上传工具：
-
+PC 涓婁紶宸ュ叿锛?
 ```powershell
 python tools/lua_wifi_upload.py --host 192.168.1.102 --path 1:/tmp/lua/test.lua --force test.lua
 python tools/lua_wifi_upload.py --host 192.168.1.102 --path 1:/lua/main.lua --force --run --timeout-ms 5000 main.lua
 ```
 
-WiFi 与 USART1 shell 共用 Lua service 状态仲裁。Lua 正在 `LOADING`/`RUNNING` 或已有上传会话时，新的上传/运行请求返回 busy。完整协议和 GDB 变量见 `docs/WIFI_LUA_SERVICE.md`。
+WiFi 涓?USART1 shell 鍏辩敤 Lua service 鐘舵€佷徊瑁併€侺ua 姝ｅ湪 `LOADING`/`RUNNING` 鎴栧凡鏈変笂浼犱細璇濇椂锛屾柊鐨勪笂浼?杩愯璇锋眰杩斿洖 busy銆傚畬鏁村崗璁拰 GDB 鍙橀噺瑙?`docs/WIFI_LUA_SERVICE.md`銆?
+## Lua 鍩虹 API
 
-## Lua 基础 API
+- `print(...)`锛氳緭鍑哄埌 USART1锛屽苟鍐欏叆 Lua log ring銆?- `mcu.sleep_ms(ms)`锛氶樆濉?Lua 绾跨▼锛屼笉闃诲 GUI/backend 绾跨▼銆?- `mcu.ticks()`锛氳繑鍥?runtime tick銆?- `led.set(index, bool)`銆乣led.toggle(index)`锛氭帶鍒?LED0/LED1銆?- `script.roots()`銆乣script.list(path)`銆乣script.set_default(path)`銆乣script.run_next(path, timeout_ms)`锛氬彈闄愯剼鏈鐞?API銆?
+閫氶亾瑙勫垯锛?- 鏂拌剼鏈帹鑽愪娇鐢ㄥ瓧绗︿覆锛歚"ch1"`銆乣"ch2"`銆?- 鏁板瓧閫氶亾鍙寜浠櫒闈㈡澘涔犳儻鏀寔 `1`銆乣2`銆?- 鏃х殑 `0/1` 閫氶亾鍏煎閫昏緫宸茬粡鍒犻櫎銆?
+## 浠櫒 API
 
-- `print(...)`：输出到 USART1，并写入 Lua log ring。
-- `mcu.sleep_ms(ms)`：阻塞 Lua 线程，不阻塞 GUI/backend 线程。
-- `mcu.ticks()`：返回 runtime tick。
-- `led.set(index, bool)`、`led.toggle(index)`：控制 LED0/LED1。
-- `script.roots()`、`script.list(path)`、`script.set_default(path)`、`script.run_next(path, timeout_ms)`：受限脚本管理 API。
-
-通道规则：
-- 新脚本推荐使用字符串：`"ch1"`、`"ch2"`。
-- 数字通道只按仪器面板习惯支持 `1`、`2`。
-- 旧的 `0/1` 通道兼容逻辑已经删除。
-
-## 仪器 API
-
-所有控制命令默认提交即返回 `{ ok, seq, result }`，不阻塞等待硬件完成。需要闭环时，调用对应模块的 `status(seq)` 或 `wait(seq, timeout_ms)`。
-
-统一状态返回字段：
-- `ok`：只有 ACKED 时为 true。
-- `seq`：命令序号。
-- `state`：`"pending"`、`"acked"`、`"rejected"`、`"timeout"` 等。
-- `result`、`backend_code`、`actual_value`、`updated_ms`。
-
+鎵€鏈夋帶鍒跺懡浠ら粯璁ゆ彁浜ゅ嵆杩斿洖 `{ ok, seq, result }`锛屼笉闃诲绛夊緟纭欢瀹屾垚銆傞渶瑕侀棴鐜椂锛岃皟鐢ㄥ搴旀ā鍧楃殑 `status(seq)` 鎴?`wait(seq, timeout_ms)`銆?
+缁熶竴鐘舵€佽繑鍥炲瓧娈碉細
+- `ok`锛氬彧鏈?ACKED 鏃朵负 true銆?- `seq`锛氬懡浠ゅ簭鍙枫€?- `state`锛歚"pending"`銆乣"acked"`銆乣"rejected"`銆乣"timeout"` 绛夈€?- `result`銆乣backend_code`銆乣actual_value`銆乣updated_ms`銆?
 ### AWG
 
 ```lua
@@ -123,15 +87,14 @@ awg.status(seq)
 awg.wait(seq, timeout_ms)
 ```
 
-`awg.configure()` 逐项提交，返回结果数组；已提交项不回滚。
-
+`awg.configure()` 閫愰」鎻愪氦锛岃繑鍥炵粨鏋滄暟缁勶紱宸叉彁浜ら」涓嶅洖婊氥€?
 ### OSC
 
 ```lua
 osc.run(true)
 osc.stop()
 osc.single()
-osc.auto("ch1")                  -- 面板 Auto 动作，不等同 trigger auto
+osc.auto("ch1")                  -- 闈㈡澘 Auto 鍔ㄤ綔锛屼笉绛夊悓 trigger auto
 osc.clear()
 osc.default()
 
@@ -161,8 +124,7 @@ osc.status(seq)
 osc.wait(seq, timeout_ms)
 ```
 
-`osc.measure()` 读取 `ui_backend_data` 当前缓存值，不直接等待采集完成。本阶段不开放 OSC 波形数组读取。
-
+`osc.measure()` 璇诲彇 `ui_backend_data` 褰撳墠缂撳瓨鍊硷紝涓嶇洿鎺ョ瓑寰呴噰闆嗗畬鎴愩€傛湰闃舵涓嶅紑鏀?OSC 娉㈠舰鏁扮粍璇诲彇銆?
 ### LCR
 
 ```lua
@@ -199,14 +161,11 @@ lcr.status(seq)
 lcr.wait(seq, timeout_ms)
 ```
 
-LCR backend 第一版不直接访问 HAL/BSP；控制命令更新 `ui_backend_data` 缓存并 ACK。`lcr.open_cal()` / `lcr.short_cal()` 在硬件校准流程接入前返回 rejected/unsupported，不伪装成功。
+LCR backend 绗竴鐗堜笉鐩存帴璁块棶 HAL/BSP锛涙帶鍒跺懡浠ゆ洿鏂?`ui_backend_data` 缂撳瓨骞?ACK銆俙lcr.open_cal()` / `lcr.short_cal()` 鍦ㄧ‖浠舵牎鍑嗘祦绋嬫帴鍏ュ墠杩斿洖 rejected/unsupported锛屼笉浼鎴愬姛銆?
+`lcr.write_result()` 鏄寮忚兘鍔涳紝琛ㄧず Lua 鍙互浣滀负 LCR 娴嬮噺缁撴灉鐢熶骇鑰呫€傚瓧娈电櫧鍚嶅崟涓?`primary`銆乣primary_value`銆乣q`銆乣d`銆乣esr`銆乣z`銆乣theta`锛沗primary_value` 蹇呭～锛岃緟鍔╁瓧娈电己鐪佹椂娌跨敤褰撳墠缂撳瓨鍊笺€?
+## 绀轰緥鑴氭湰
 
-`lcr.write_result()` 是正式能力，表示 Lua 可以作为 LCR 测量结果生产者。字段白名单为 `primary`、`primary_value`、`q`、`d`、`esr`、`z`、`theta`；`primary_value` 必填，辅助字段缺省时沿用当前缓存值。
-
-## 示例脚本
-
-仓库内示例位于 `docs/lua_examples/`：
-
+浠撳簱鍐呯ず渚嬩綅浜?`docs/lua_examples/`锛?
 ```text
 awg_50k_5v_sine.lua
 awg_configure_both.lua
@@ -216,31 +175,16 @@ lcr_configure_read.lua
 lcr_write_result_demo.lua
 ```
 
-上传并运行示例：
+涓婁紶骞惰繍琛岀ず渚嬶細
 
 ```powershell
 python tools/lua_uart_upload.py --port COM3 --path 1:/tmp/lua/osc_single_measure.lua --force --run --timeout-ms 5000 docs/lua_examples/osc_single_measure.lua
 ```
 
-## 可观测性
+## 鍙娴嬫€?
+- GDB 鍙橀噺锛歚g_lua_status`銆乣g_lua_run_count`銆乣g_lua_last_error[]`銆乣g_lua_last_output[]`銆乣g_lua_heap_used/free/max_used`銆?- Shell 鐘舵€侊細`lua status`銆乣lua heap`銆乣lua history`銆?- 鏃ュ織 ring锛歚print()` 鍚屾椂杈撳嚭 USART1 鍜?Lua log ring锛涘彲鐢?`lua log tail [n]`銆乣lua log clear`銆乣lua log stats` 鏌ョ湅銆?- 杩愯鍘嗗彶锛氭渶杩?8 娆?run/selftest锛屽寘鍚簭鍙枫€佽剼鏈矾寰勩€佹渶缁堢姸鎬併€佸紑濮嬫椂闂淬€佽€楁椂銆乭eap max 鍜岄敊璇憳瑕併€?
+## 楠岃瘉娓呭崟
 
-- GDB 变量：`g_lua_status`、`g_lua_run_count`、`g_lua_last_error[]`、`g_lua_last_output[]`、`g_lua_heap_used/free/max_used`。
-- Shell 状态：`lua status`、`lua heap`、`lua history`。
-- 日志 ring：`print()` 同时输出 USART1 和 Lua log ring；可用 `lua log tail [n]`、`lua log clear`、`lua log stats` 查看。
-- 运行历史：最近 8 次 run/selftest，包含序号、脚本路径、最终状态、开始时间、耗时、heap max 和错误摘要。
-
-## 验证清单
-
-- Debug/Release 构建通过。
-- 最终 ELF 不链接 `luaopen_io`、`luaopen_os`、`luaopen_package`、`luaopen_debug` 或 `luaL_openlibs`。
-- `lua selftest` 覆盖 `awg.configure()`、`osc.configure()`、`osc.single/status/wait`、`osc.auto()`、`lcr.configure()`、`lcr.write_result()`、`lcr.read()`。
-- 串口上传并运行 AWG/OSC/LCR 示例脚本，确认命令 seq 可 status/wait，错误路径返回可读错误表。
-- Lua timeout/stop 能中断等待型 API，GUI、LED、backend 线程继续运行。
-
-## 非目标
-
-- 不做 USART1 Lua REPL。
-- 不开放 Lua 任意文件 IO。
-- 不开放 Lua `io/os/package/debug`。
-- 不允许 Lua 直接访问 HAL/BSP/寄存器。
-- 不把 SD NAND 全盘暴露给 shell 文件命令或 Lua 脚本。
+- Debug/Release 鏋勫缓閫氳繃銆?- 鏈€缁?ELF 涓嶉摼鎺?`luaopen_io`銆乣luaopen_os`銆乣luaopen_package`銆乣luaopen_debug` 鎴?`luaL_openlibs`銆?- `lua selftest` 瑕嗙洊 `awg.configure()`銆乣osc.configure()`銆乣osc.single/status/wait`銆乣osc.auto()`銆乣lcr.configure()`銆乣lcr.write_result()`銆乣lcr.read()`銆?- 涓插彛涓婁紶骞惰繍琛?AWG/OSC/LCR 绀轰緥鑴氭湰锛岀‘璁ゅ懡浠?seq 鍙?status/wait锛岄敊璇矾寰勮繑鍥炲彲璇婚敊璇〃銆?- Lua timeout/stop 鑳戒腑鏂瓑寰呭瀷 API锛孏UI銆丩ED銆乥ackend 绾跨▼缁х画杩愯銆?
+## 闈炵洰鏍?
+- 涓嶅仛 USART1 Lua REPL銆?- 涓嶅紑鏀?Lua 浠绘剰鏂囦欢 IO銆?- 涓嶅紑鏀?Lua `io/os/package/debug`銆?- 涓嶅厑璁?Lua 鐩存帴璁块棶 HAL/BSP/瀵勫瓨鍣ㄣ€?- 涓嶆妸 SD NAND 鍏ㄧ洏鏆撮湶缁?shell 鏂囦欢鍛戒护鎴?Lua 鑴氭湰銆?

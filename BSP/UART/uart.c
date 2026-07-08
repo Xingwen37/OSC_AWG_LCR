@@ -11,7 +11,7 @@
  * 
  * 实验平台:正点原子 N647开发板
  * 在线视频:www.yuanzige.com
- * 技术论坛:www.openedv.com
+ * 技术论�?www.openedv.com
  * 公司网址:www.alientek.com
  * 购买地址:openedv.taobao.com
  * 
@@ -21,33 +21,30 @@
 #include "uart.h"
 #include "lua_shell.h"
 
-#ifndef ESP8266_TCP_CONTROL_DEMO
-#define ESP8266_TCP_CONTROL_DEMO 0
-#endif
-#ifndef ESP8266_LUA_SERVICE
-#define ESP8266_LUA_SERVICE 0
+#ifndef AIWB2_LUA_SERVICE
+#define AIWB2_LUA_SERVICE 0
 #endif
 
-#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
-#include "esp8266_transport.h"
+#if AIWB2_LUA_SERVICE
+#include "aiwb2_transport.h"
 #endif
 
 /* UART句柄 */
 extern UART_HandleTypeDef huart1;
 
 #if UART_EN_RX
-/* 串口中断接收缓冲区 */
+/* 串口中断接收缓冲�?*/
 uint8_t g_rx_buffer[RXBUFFERSIZE];
-/* 串口接收缓冲区 */
+/* 串口接收缓冲�?*/
 uint8_t g_uart_rx_buf[UART_REC_LEN];
-/* 串口接收状态标记 */
+/* 串口接收状态标�?*/
 uint16_t g_uart_rx_sta = 0;
 #endif
 
 /**
- * @brief   初始化串口
- * @param   baudrate: 通信波特率（单位：bps）
- * @retval  无
+ * @brief   初始化串�?
+ * @param   baudrate: 通信波特率（单位：bps�?
+ * @retval  �?
  */
 void uart_init(uint32_t baudrate)
 {
@@ -65,7 +62,7 @@ void uart_init(uint32_t baudrate)
 /**
  * @brief   HAL库UART接收完成回调函数
  * @param   huart: UART句柄指针
- * @retval  无
+ * @retval  �?
  */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
@@ -111,10 +108,10 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
-#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
     if (huart->Instance == USART2)
     {
-        esp8266_transport_uart_rx_event(huart, Size);
+        aiwb2_transport_uart_rx_event(huart, Size);
     }
 #else
     (void)huart;
@@ -124,10 +121,10 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
-#if ESP8266_TCP_CONTROL_DEMO || ESP8266_LUA_SERVICE
+#if AIWB2_LUA_SERVICE
     if (huart->Instance == USART2)
     {
-        esp8266_transport_uart_error(huart);
+        aiwb2_transport_uart_error(huart);
     }
 #else
     (void)huart;
@@ -135,9 +132,9 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 }
 
 /**
- * @brief   重定向C库的printf函数到串口
- * @param   无
- * @retval  无
+ * @brief   重定向C库的printf函数到串�?
+ * @param   �?
+ * @retval  �?
  */
 int __io_putchar(int ch)
 {

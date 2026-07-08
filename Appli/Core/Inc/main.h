@@ -75,18 +75,18 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define ESP8266_RST_Pin GPIO_PIN_15
-#define ESP8266_RST_GPIO_Port GPIOD
+#define AIWB2_RST_Pin GPIO_PIN_15
+#define AIWB2_RST_GPIO_Port GPIOD
 #define SI5351_SDA_Pin GPIO_PIN_4
 #define SI5351_SDA_GPIO_Port GPIOD
 #define SI5351_SCL_Pin GPIO_PIN_14
 #define SI5351_SCL_GPIO_Port GPIOD
-#define ESP8266_EN_Pin GPIO_PIN_3
-#define ESP8266_EN_GPIO_Port GPIOD
-#define ESP8266_IO2_Pin GPIO_PIN_3
-#define ESP8266_IO2_GPIO_Port GPIOF
-#define ESP8266_IO0_Pin GPIO_PIN_5
-#define ESP8266_IO0_GPIO_Port GPIOG
+#define AIWB2_EN_Pin GPIO_PIN_3
+#define AIWB2_EN_GPIO_Port GPIOD
+#define AIWB2_IO2_Pin GPIO_PIN_3
+#define AIWB2_IO2_GPIO_Port GPIOF
+#define AIWB2_IO0_Pin GPIO_PIN_5
+#define AIWB2_IO0_GPIO_Port GPIOG
 
 /* USER CODE BEGIN Private defines */
 

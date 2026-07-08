@@ -51,8 +51,7 @@
 #include "ad_da_spi_entry_test.h"
 #include "fpga_spi_loopback.h"
 #include "tx_api.h"
-#include "esp8266.h"
-#include "esp8266_tcp_server_test.h"
+#include "aiwb2.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -70,7 +69,7 @@
  *
  * Debug (load-to-RAM via debugger): code is loaded straight to internal RAM
  * with no FSBL stage, so XSPI1 is in reset default state and MX_XSPI1_Init()
- * must run normally — both for HyperRAM access and to keep XSPIM state
+ * must run normally �?both for HyperRAM access and to keep XSPIM state
  * consistent with what other peripheral inits expect.
  *
  * The DEBUG macro is set by `$<$<CONFIG:Debug>:DEBUG>` in mx-generated.cmake. */
@@ -133,13 +132,10 @@
 #define FS_SDNAND_STARTUP_TEST 0
 #endif
 
-#ifndef ESP8266_STARTUP_TEST
-#define ESP8266_STARTUP_TEST 0
+#ifndef AIWB2_STARTUP_TEST
+#define AIWB2_STARTUP_TEST 0
 #endif
 
-#ifndef ESP8266_TCP_SERVER_TEST
-#define ESP8266_TCP_SERVER_TEST 0
-#endif
 
 /* USER CODE END PM */
 extern DMA_HandleTypeDef handle_GPDMA1_Channel0 ;
@@ -178,19 +174,27 @@ static void ui_kernel_tick_lv_cb(lv_timer_t * t)
   ui_kernel_tick();
 }
 
-/* LVGL TLSF 堆水位监测 —— 堆现在在内部 RAM 的 ._lvgl_heap 段(256 KiB).
- * GDB watch 这三个变量,跑 5 分钟确认 g_lvgl_heap_max_used < 200 KiB(206848 B).
- * 不走 printf —— syscalls.c::_write 是空 stub,见 LVGL/lv_conf.h 注释.
- * volatile 防优化 —— 否则 Release 下 dead-store 可能消失. */
+/* LVGL TLSF 堆水位监�?—�?堆现在在内部 RAM �?._lvgl_heap �?256 KiB).
+ * GDB watch 这三个变�?�?5 分钟确认 g_lvgl_heap_max_used < 200 KiB(206848 B).
+ * 不走 printf —�?syscalls.c::_write 是空 stub,�?LVGL/lv_conf.h 注释.
+ * volatile 防优�?—�?否则 Release �?dead-store 可能消失. */
 volatile uint32_t g_lvgl_heap_max_used;
 volatile uint32_t g_lvgl_heap_used;
 volatile uint32_t g_lvgl_heap_free;
-volatile esp8266_status_t g_esp8266_startup_status;
-volatile esp8266_status_t g_esp8266_at_status;
-volatile esp8266_status_t g_esp8266_gmr_status;
-volatile uint32_t g_esp8266_startup_test_done;
-volatile uint32_t g_esp8266_gmr_len;
-volatile char g_esp8266_gmr_response[256];
+volatile aiwb2_status_t g_aiwb2_startup_status;
+volatile aiwb2_status_t g_aiwb2_at_status;
+volatile aiwb2_status_t g_aiwb2_gmr_status;
+volatile aiwb2_status_t g_aiwb2_ate0_status;
+volatile aiwb2_status_t g_aiwb2_cwmode_status;
+volatile aiwb2_status_t g_aiwb2_cwjap_status;
+volatile aiwb2_status_t g_aiwb2_cipmux_status;
+volatile aiwb2_status_t g_aiwb2_cipserver_status;
+volatile aiwb2_status_t g_aiwb2_cifsr_status;
+volatile uint32_t g_aiwb2_startup_test_done;
+volatile uint32_t g_aiwb2_gmr_len;
+volatile uint32_t g_aiwb2_cifsr_len;
+volatile char g_aiwb2_gmr_response[256];
+volatile char g_aiwb2_cifsr_response[256];
 
 static void lvgl_heap_monitor_cb(lv_timer_t * t)
 {
@@ -227,8 +231,8 @@ int main(void)
 
   /* USER CODE BEGIN Init */
 #ifdef DEBUG
-  /* Debug 路径无 FSBL，必须自己拉 PLL1 + 配时钟树（CPUCLK=600MHz、SYSCLK=400MHz）。
-     不调的话 LTDC 的 IC16 没输入 → 没像素时钟 → 屏幕收不到同步信号，背光亮但无图像。 */
+  /* Debug 路径�?FSBL，必须自己拉 PLL1 + 配时钟树（CPUCLK=600MHz、SYSCLK=400MHz）�?
+     不调的话 LTDC �?IC16 没输�?�?没像素时�?�?屏幕收不到同步信号，背光亮但无图像�?*/
   sys_clock_config_debug();
   SystemCoreClockUpdate();
 #endif
@@ -288,36 +292,105 @@ int main(void)
 #if FS_SDNAND_STARTUP_TEST
   fs_sdnand_startup_test();
 #endif
-#if ESP8266_STARTUP_TEST
-  g_esp8266_startup_test_done = 0U;
-  g_esp8266_startup_status = esp8266_init(&huart2);
-  if (g_esp8266_startup_status == ESP8266_OK)
+#if AIWB2_STARTUP_TEST
+  g_aiwb2_startup_test_done = 0U;
+  g_aiwb2_startup_status = AIWB2_TIMEOUT;
+  g_aiwb2_at_status = AIWB2_TIMEOUT;
+  g_aiwb2_gmr_status = AIWB2_TIMEOUT;
+  g_aiwb2_ate0_status = AIWB2_TIMEOUT;
+  g_aiwb2_cwmode_status = AIWB2_TIMEOUT;
+  g_aiwb2_cwjap_status = AIWB2_TIMEOUT;
+  g_aiwb2_cipmux_status = AIWB2_TIMEOUT;
+  g_aiwb2_cipserver_status = AIWB2_TIMEOUT;
+  g_aiwb2_cifsr_status = AIWB2_TIMEOUT;
+  g_aiwb2_gmr_len = 0U;
+  g_aiwb2_cifsr_len = 0U;
+  memset((void *)g_aiwb2_gmr_response, 0, sizeof(g_aiwb2_gmr_response));
+  memset((void *)g_aiwb2_cifsr_response, 0, sizeof(g_aiwb2_cifsr_response));
+
+  g_aiwb2_startup_status = aiwb2_init(&huart2);
+  if (g_aiwb2_startup_status == AIWB2_OK)
   {
-    g_esp8266_at_status = esp8266_at_test(1000U);
-    if (g_esp8266_at_status == ESP8266_OK)
+    size_t read_len = 0U;
+    char cmd[192];
+
+    g_aiwb2_at_status = aiwb2_at_test(1000U);
+    if (g_aiwb2_at_status == AIWB2_OK)
     {
-      size_t gmr_len = 0U;
-      memset((void *)g_esp8266_gmr_response, 0, sizeof(g_esp8266_gmr_response));
-      g_esp8266_gmr_status = esp8266_send_cmd("AT+GMR", 1000U);
-      if (g_esp8266_gmr_status == ESP8266_OK)
+      g_aiwb2_ate0_status = aiwb2_send_cmd("ATE0", 1000U);
+      if (g_aiwb2_ate0_status == AIWB2_OK)
       {
-        g_esp8266_gmr_status = esp8266_read((uint8_t *)g_esp8266_gmr_response,
-                                            sizeof(g_esp8266_gmr_response) - 1U,
-                                            &gmr_len,
-                                            1500U);
-        g_esp8266_gmr_len = (uint32_t)gmr_len;
+        g_aiwb2_ate0_status = aiwb2_wait_for("OK", 1000U);
+      }
+
+      memset((void *)g_aiwb2_gmr_response, 0, sizeof(g_aiwb2_gmr_response));
+      g_aiwb2_gmr_status = aiwb2_send_cmd("AT+GMR", 1000U);
+      if (g_aiwb2_gmr_status == AIWB2_OK)
+      {
+        g_aiwb2_gmr_status = aiwb2_read((uint8_t *)g_aiwb2_gmr_response,
+                                        sizeof(g_aiwb2_gmr_response) - 1U,
+                                        &read_len,
+                                        1500U);
+        g_aiwb2_gmr_len = (uint32_t)read_len;
+      }
+
+      g_aiwb2_cwmode_status = aiwb2_send_cmd("AT+WMODE=1,0", 1000U);
+      if (g_aiwb2_cwmode_status == AIWB2_OK)
+      {
+        g_aiwb2_cwmode_status = aiwb2_wait_for("OK", 2000U);
+      }
+
+      if ((g_aiwb2_cwmode_status == AIWB2_OK) &&
+          (AIWB2_TCP_TEST_STA_SSID[0] != '\0') &&
+          (AIWB2_TCP_TEST_STA_PASSWORD[0] != '\0'))
+      {
+        snprintf(cmd, sizeof(cmd), "AT+WJAP=%s,%s",
+                 AIWB2_TCP_TEST_STA_SSID,
+                 AIWB2_TCP_TEST_STA_PASSWORD);
+        g_aiwb2_cwjap_status = aiwb2_send_cmd(cmd, 1000U);
+        if (g_aiwb2_cwjap_status == AIWB2_OK)
+        {
+          g_aiwb2_cwjap_status = aiwb2_wait_for("OK", 30000U);
+        }
+      }
+      else if (g_aiwb2_cwmode_status == AIWB2_OK)
+      {
+        g_aiwb2_cwjap_status = AIWB2_INVALID_ARG;
+      }
+
+      read_len = 0U;
+      memset((void *)g_aiwb2_cifsr_response, 0, sizeof(g_aiwb2_cifsr_response));
+      g_aiwb2_cifsr_status = aiwb2_send_cmd("AT+WJAP?", 1000U);
+      if (g_aiwb2_cifsr_status == AIWB2_OK)
+      {
+        g_aiwb2_cifsr_status = aiwb2_read((uint8_t *)g_aiwb2_cifsr_response,
+                                          sizeof(g_aiwb2_cifsr_response) - 1U,
+                                          &read_len,
+                                          1500U);
+        g_aiwb2_cifsr_len = (uint32_t)read_len;
+      }
+
+      if (g_aiwb2_cwjap_status == AIWB2_OK)
+      {
+        g_aiwb2_cipmux_status = AIWB2_OK;
+      }
+
+      if (g_aiwb2_cipmux_status == AIWB2_OK)
+      {
+        g_aiwb2_cipserver_status = aiwb2_send_cmd("AT+SOCKET=3,5000", 1000U);
+        if (g_aiwb2_cipserver_status == AIWB2_OK)
+        {
+          g_aiwb2_cipserver_status = aiwb2_wait_for("OK", 1000U);
+        }
       }
     }
   }
   else
   {
-    g_esp8266_at_status = g_esp8266_startup_status;
-    g_esp8266_gmr_status = g_esp8266_startup_status;
+    g_aiwb2_at_status = g_aiwb2_startup_status;
+    g_aiwb2_gmr_status = g_aiwb2_startup_status;
   }
-  g_esp8266_startup_test_done = 1U;
-#endif
-#if ESP8266_TCP_SERVER_TEST
-  esp8266_tcp_server_startup_test(&huart2);
+  g_aiwb2_startup_test_done = 1U;
 #endif
 
   /* Kick off touch IC reset pulse NOW so the 100ms settle window overlaps
@@ -332,12 +405,12 @@ int main(void)
    *
    * MX_XSPI1_Init() above only configures the controller (HyperBus mode, IOPort,
    * tRWR/tACC). The HyperRAM chip itself is still in single-ended-clock reset
-   * defaults, and the controller is in indirect mode — accessing 0x90000000
+   * defaults, and the controller is in indirect mode �?accessing 0x90000000
    * (where .EXTRAM and the LTDC framebuffer live) won't reach the device.
    *
    * Debug only: FSBL has already done this in Release. Re-running it on the
    * live interface would wedge the chip (same reason MX_XSPI1_Init is skipped
-   * in Release — see #define above).
+   * in Release �?see #define above).
    */
 #ifdef DEBUG
   HyperRAM_ObjectTypeDef hyperram_obj;
@@ -376,16 +449,16 @@ int main(void)
   lv_port_disp_init();
   lv_port_indev_init();
 
-  /* Initialize User_UI — ui_kernel_init() creates the active screen, then
+  /* Initialize User_UI �?ui_kernel_init() creates the active screen, then
    * runs each registered ui_module's init() (build widgets) and event_init()
    * (bind handlers). Modules register themselves at __libc_init_array time
    * via UI_MODULE_REGISTER, so the registry is already populated here. */
   ui_kernel_init();
 
-  /* 堆水位监测 timer —— 1s 周期,见 g_lvgl_heap_* 全局变量定义处的注释. */
+  /* 堆水位监�?timer —�?1s 周期,�?g_lvgl_heap_* 全局变量定义处的注释. */
   lv_timer_create(lvgl_heap_monitor_cb, 1000, NULL);
 
-  /* Hand ui_kernel_tick off to LVGL's timer scheduler — period 5 ms is the
+  /* Hand ui_kernel_tick off to LVGL's timer scheduler �?period 5 ms is the
    * floor for modules registered with update_period_ms=0; modules with a
    * larger period still respect their own value (the kernel checks elapsed
    * time per module). 5 ms matches the lv_timer_handler_run_in_period below
@@ -402,7 +475,7 @@ int main(void)
      * returns the time-to-next-timer; if no timer is due it returns quickly
      * without rerunning render / indev / kernel-tick logic. Replacing the
      * raw lv_timer_handler() (which had no throttle) was the key fix for
-     * touch-response latency — the bare-call variant pinned the CPU at
+     * touch-response latency �?the bare-call variant pinned the CPU at
      * 100% spinning through indev reads and dirty-rect checks, so user
      * input dispatch sat behind a queue of redundant work each cycle.
      *
@@ -607,12 +680,12 @@ void PeriphCommonClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
-/* LVGL assertion failure hook — wired via LV_ASSERT_HANDLER in lv_conf.h.
+/* LVGL assertion failure hook �?wired via LV_ASSERT_HANDLER in lv_conf.h.
  *
  * On failure: trigger a software breakpoint so the debugger stops here. From
  * the backtrace you'll see which LV_ASSERT macro fired and on which object.
  * If no debugger is attached, BKPT escalates to HardFault and we fall into
- * the while(1) below — same end state as the default `while(1);` handler. */
+ * the while(1) below �?same end state as the default `while(1);` handler. */
 void lv_assert_failed(void)
 {
     __asm volatile("bkpt #0");

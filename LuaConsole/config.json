@@ -1,0 +1,9 @@
+{
+  "host": "192.168.1.105",
+  "port": 5000,
+  "script_workspace": "../docs/lua_examples",
+  "target_root": "1:/tmp/lua",
+  "timeout_ms": 5000,
+  "command_timeout_s": 10.0,
+  "last_script": "D:\\project\\stm32n6\\OSC_AWG_LCR\\docs\\lua_examples\\awg_50k_5v_sine.lua"
+}
