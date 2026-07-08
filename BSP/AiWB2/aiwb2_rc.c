@@ -322,6 +322,58 @@ static void rc_get_info(uint32_t link_id, aiwb2_rc_reply_fn reply)
     reply(link_id, line);
 }
 
+/* ---- RC:LCRSET ------------------------------------------------------------
+ *
+ * Write LCR measurement results straight into the device data layer so the
+ * instrument's own screen shows host-supplied readings. Unlike RC:CMD (which
+ * drives control state), measurements are normally device->host; this is the
+ * deliberate host->device override for bench/demo use. Fields are optional;
+ * omitted ones keep the current value. `primary` is in DISPLAY base units
+ * (nF/mH/Ohm per the current function), matching RC:GET LCR's `value`. */
+static void rc_lcrset(uint32_t link_id, char *args, aiwb2_rc_reply_fn reply)
+{
+    lcr_state_t st;
+    lcr_data_snapshot(&st);
+    float primary = st.primary_value;
+    float q = st.q_value;
+    float d = st.d_value;
+    float esr = st.esr_ohm;
+    float z = st.z_ohm;
+    float theta = st.theta_deg;
+
+    char *save = NULL;
+    for (char *tok = strtok_r(args, " \t", &save); tok != NULL;
+         tok = strtok_r(NULL, " \t", &save)) {
+        char *eq = strchr(tok, '=');
+        if (eq == NULL) {
+            reply(link_id, "ERR LCRSET code=-1");
+            return;
+        }
+        *eq = '\0';
+        const char *key = tok;
+        const char *val = eq + 1;
+        char *end = NULL;
+        float f = strtof(val, &end);
+        if ((end == val) || (*end != '\0')) {
+            reply(link_id, "ERR LCRSET code=-1");
+            return;
+        }
+        if (strcmp(key, "primary") == 0)    primary = f;
+        else if (strcmp(key, "q") == 0)     q = f;
+        else if (strcmp(key, "d") == 0)     d = f;
+        else if (strcmp(key, "esr") == 0)   esr = f;
+        else if (strcmp(key, "z") == 0)     z = f;
+        else if (strcmp(key, "theta") == 0) theta = f;
+        else {
+            reply(link_id, "ERR LCRSET code=-2");
+            return;
+        }
+    }
+
+    lcr_data_set_measurement(primary, q, d, esr, z, theta);
+    reply(link_id, "OK LCRSET");
+}
+
 static void rc_get(uint32_t link_id, char *args, aiwb2_rc_reply_fn reply)
 {
     if (strcmp(args, "LCR") == 0) {
@@ -354,6 +406,10 @@ bool aiwb2_rc_process(uint32_t link_id, char *cmd, aiwb2_rc_reply_fn reply)
     }
     if (strncmp(cmd, "RC:GET ", 7U) == 0) {
         rc_get(link_id, cmd + 7, reply);
+        return true;
+    }
+    if (strncmp(cmd, "RC:LCRSET ", 10U) == 0) {
+        rc_lcrset(link_id, cmd + 10, reply);
         return true;
     }
     if (strncmp(cmd, "RC:", 3U) == 0) {

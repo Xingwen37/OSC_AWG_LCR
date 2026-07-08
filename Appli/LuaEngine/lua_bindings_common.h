@@ -41,8 +41,12 @@ int lua_bindings_submit_and_push(lua_State *L,
 int lua_bindings_status(lua_State *L, const char *module_name);
 int lua_bindings_wait(lua_State *L, const char *module_name);
 
-void lua_bindings_batch_begin(lua_State *L);
-void lua_bindings_batch_add_result(lua_State *L, int *array_index,
+/* Pushes the batch result table and returns its absolute stack index. Pass
+ * that index to lua_bindings_batch_add_result: callers invoke it while other
+ * values (config fields fetched with lua_getfield) still sit on the stack,
+ * so the batch table's position must be explicit, not stack-relative. */
+int lua_bindings_batch_begin(lua_State *L);
+void lua_bindings_batch_add_result(lua_State *L, int batch_index, int *array_index,
                                    const char *name,
                                    ui_backend_result_t result,
                                    uint32_t seq);

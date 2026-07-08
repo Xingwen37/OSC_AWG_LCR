@@ -75,7 +75,15 @@ RC:GET OSCCH <ch> → OK OSCCH ch=.. en=.. wave=.. vscale=.. ...
 RC:GET MEAS <ch>  → OK MEAS ch=.. freq=.. min=.. max=.. ...
 RC:GET AWG <ch>   → OK AWG ch=.. freq=.. vpp=.. offset=.. wave=.. en=..
 RC:GET INFO       → OK INFO fpga=0x.. ver=0x.. status=.. clk=..
+RC:LCRSET primary=.. q=.. d=.. esr=.. z=.. theta=..  → OK LCRSET
+    （host→device 写 LCR 测量值：真机屏幕直接显示所写值；primary 用显示单位 nF/mH/Ohm）
 ```
+
+### 向真机写 LCR 读数
+
+调试面板（"HostUI Debug - LCR Inject"）的 **Apply** 按钮在 **REMOTE 模式**下会把六个字段
+经 `RC:LCRSET` 写入**真机**（真机 LCD 同步显示，回读随之刷新）；**LOCAL 模式**下仍是注入
+本地 mock。Primary 输入按 SI（F/H/Ohm），发送时按当前档位自动换算为显示单位。
 
 字段即 `ui_backend_cmd_t` 的原始枚举/数值（两端共享头文件）。HostUI 侧序列化在
 [remote/remote_backend.c](remote/remote_backend.c)，连接层在

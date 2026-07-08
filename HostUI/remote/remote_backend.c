@@ -12,6 +12,7 @@
 
 #include "remote_backend.h"
 #include "remote_link.h"
+#include "lcr_inject.h"   /* baseline + drift flag for continuous LCR writes */
 
 #include "bridge/ui_backend_data.h"
 #include "bridge/ui_fpga_backend.h"
@@ -19,6 +20,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>   /* GetTickCount for poll pacing */
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +29,7 @@
 #define RB_CMD_TIMEOUT_MS   1500U
 #define RB_SLOW_TIMEOUT_MS  8000U   /* SINGLE / AUTO: capture can be slow  */
 #define RB_LINK_MARGIN_MS   1000U   /* link waits a bit longer than the MCU */
+#define RB_LCR_DRIFT_PERIOD_MS 250U /* continuous RC:LCRSET cadence in drift */
 
 /* Reject code reported to the UI when the link itself failed (as opposed
  * to a device-side rejection, which carries the device's backend code). */
@@ -296,6 +299,67 @@ static const rb_poll_slot_t POLL_SLOTS[] = {
     { "RC:GET AWG 2",   get_awg_cb   },
     { "RC:GET INFO",    get_info_cb  },
 };
+
+bool remote_backend_write_lcr(float primary_display, float q, float d,
+                              float esr, float z, float theta)
+{
+    if (remote_backend_get_mode() != REMOTE_BACKEND_MODE_REMOTE) {
+        return false;
+    }
+    char line[192];
+    (void)snprintf(line, sizeof(line),
+                   "RC:LCRSET primary=%.9g q=%.9g d=%.9g esr=%.9g z=%.9g "
+                   "theta=%.9g",
+                   (double)primary_display, (double)q, (double)d,
+                   (double)esr, (double)z, (double)theta);
+    /* Fire-and-forget: the "OK LCRSET" reply is consumed and ignored by the
+     * link worker; the write shows up on the next RC:GET LCR poll. */
+    return remote_link_submit(line, 0U, NULL, NULL);
+}
+
+void remote_backend_drive_lcr_write(void)
+{
+    if (remote_backend_get_mode() != REMOTE_BACKEND_MODE_REMOTE) {
+        return;
+    }
+
+    /* Only stream while a manual baseline is set AND drift is on. A plain
+     * Apply (drift off) is a one-shot write handled by the panel. */
+    lcr_inject_values_t base;
+    bool drift_on, manual;
+    lcr_inject_get(&base, &drift_on, &manual);
+    if (!manual || !drift_on) {
+        return;
+    }
+
+    static uint32_t s_last_ms;
+    uint32_t now = GetTickCount();
+    if ((now - s_last_ms) < RB_LCR_DRIFT_PERIOD_MS) {
+        return;
+    }
+    /* Share the serial link fairly with the readback poll. */
+    if (remote_link_pending() != 0U) {
+        return;
+    }
+    s_last_ms = now;
+
+    /* Wobble around the injected baseline (same shape as the local mock's
+     * MANUAL-mode drift). Baseline is SI; primary is converted to display
+     * units for the device. */
+    static float s_phase;
+    float w = sinf(s_phase);
+    s_phase += 0.35f;
+
+    float primary = base.primary * (1.0f + 0.003f * w);
+    float q       = base.q       * (1.0f + 0.008f * w);
+    float d       = base.d       * (1.0f + 0.010f * w);
+    float esr     = base.esr     * (1.0f + 0.008f * w);
+    float z       = base.z       * (1.0f + 0.003f * w);
+    float theta   = base.theta   + 0.2f * w;
+
+    (void)remote_backend_write_lcr(lcr_inject_primary_si_to_display(primary),
+                                   q, d, esr, z, theta);
+}
 
 void remote_backend_poll_readings(void)
 {

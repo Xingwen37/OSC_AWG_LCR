@@ -298,9 +298,10 @@ static int lua_lcr_write_result(lua_State *L)
 static int lua_lcr_configure(lua_State *L)
 {
     int out_index = 1;
+    int batch;
 
     luaL_checktype(L, 1, LUA_TTABLE);
-    lua_bindings_batch_begin(L);
+    batch = lua_bindings_batch_begin(L);
 
     lua_getfield(L, 1, "primary");
     if (!lua_isnil(L, -1)) {
@@ -314,7 +315,7 @@ static int lua_lcr_configure(lua_State *L)
         ui_backend_result_t result =
             lua_lcr_submit_raw(UI_BACKEND_CMD_LCR_SET_PRIMARY, 0.0f,
                                primary, (uint32_t)primary, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "primary", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "primary", result, seq);
     }
     lua_pop(L, 1);
 
@@ -324,7 +325,7 @@ static int lua_lcr_configure(lua_State *L)
         float hz = (float)luaL_checknumber(L, -1);
         ui_backend_result_t result =
             lua_lcr_submit_raw(UI_BACKEND_CMD_LCR_SET_TEST_FREQ, hz, 0, 0U, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "freq", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "freq", result, seq);
     }
     lua_pop(L, 1);
 
@@ -334,7 +335,7 @@ static int lua_lcr_configure(lua_State *L)
         float vrms = (float)luaL_checknumber(L, -1);
         ui_backend_result_t result =
             lua_lcr_submit_raw(UI_BACKEND_CMD_LCR_SET_TEST_LEVEL, vrms, 0, 0U, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "level", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "level", result, seq);
     }
     lua_pop(L, 1);
 
@@ -350,7 +351,7 @@ static int lua_lcr_configure(lua_State *L)
         ui_backend_result_t result =
             lua_lcr_submit_raw(UI_BACKEND_CMD_LCR_SET_EQUIV, 0.0f,
                                equiv, (uint32_t)equiv, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "equiv", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "equiv", result, seq);
     }
     lua_pop(L, 1);
 
@@ -366,7 +367,7 @@ static int lua_lcr_configure(lua_State *L)
         ui_backend_result_t result =
             lua_lcr_submit_raw(UI_BACKEND_CMD_LCR_SET_RANGE_MODE, 0.0f,
                                mode, (uint32_t)mode, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "range", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "range", result, seq);
     }
     lua_pop(L, 1);
 
@@ -382,7 +383,7 @@ static int lua_lcr_configure(lua_State *L)
         ui_backend_result_t result =
             lua_lcr_submit_raw(UI_BACKEND_CMD_LCR_SET_CONDITION_MODE, 0.0f,
                                mode, (uint32_t)mode, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "condition", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "condition", result, seq);
     }
     lua_pop(L, 1);
 
@@ -393,7 +394,7 @@ static int lua_lcr_configure(lua_State *L)
         ui_backend_result_t result =
             lua_lcr_submit_raw(UI_BACKEND_CMD_LCR_SET_ENABLED, 0.0f,
                                enabled ? 1 : 0, enabled ? 1U : 0U, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "enabled", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "enabled", result, seq);
     }
     lua_pop(L, 1);
 

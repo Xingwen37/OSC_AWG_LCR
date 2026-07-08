@@ -50,4 +50,18 @@ bool remote_backend_forward(const ui_backend_cmd_t *cmd);
  * rate-limited and issues at most one RC:GET at a time. */
 void remote_backend_poll_readings(void);
 
+/* Continuous LCR write pump. Call frequently (mock timer, ~5 ms). While
+ * connected with a manual baseline (Apply) and drift enabled, periodically
+ * sends RC:LCRSET with values wobbling around the baseline so the device
+ * shows live jittering readings. No-op otherwise; internally rate-limited. */
+void remote_backend_drive_lcr_write(void);
+
+/* Host->device override of the LCR measurement readings (RC:LCRSET). The
+ * device writes them into its own data layer, so its screen shows them and
+ * the next RC:GET LCR reflects them back here. `primary` is in DISPLAY base
+ * units (nF/mH/Ohm per the current function). Returns false in LOCAL mode /
+ * link down. Fire-and-forget (no ack awaited). */
+bool remote_backend_write_lcr(float primary_display, float q, float d,
+                              float esr, float z, float theta);
+
 #endif /* REMOTE_BACKEND_H */

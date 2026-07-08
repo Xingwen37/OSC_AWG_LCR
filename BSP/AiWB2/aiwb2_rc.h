@@ -34,6 +34,13 @@
  *   RC:GET AWG <ch>    -> OK AWG ch=.. freq=.. vpp=.. offset=.. wave=.. en=..
  *   RC:GET INFO        -> OK INFO fpga=0x.. ver=0x.. status=.. clk=..
  *
+ *   RC:LCRSET primary=.. q=.. d=.. esr=.. z=.. theta=..
+ *     Host->device override of the LCR measurement readings: writes straight
+ *     into the device data layer so the instrument's own screen shows the
+ *     supplied values. Fields are optional (omitted ones keep current).
+ *     `primary` is in DISPLAY base units (nF/mH/Ohm), same as RC:GET LCR.
+ *       -> OK LCRSET | ERR LCRSET code=..
+ *
  * Floats use %.6g. Enums are transmitted as integers (shared headers make
  * them identical on both ends).
  */

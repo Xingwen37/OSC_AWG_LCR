@@ -32,6 +32,17 @@
 #define FPGA_AXIL_USE_GPDMA           1U
 #endif
 #define FPGA_AXIL_RESPONSE_RETRIES    100U
+/* Transaction-level retry: a transient SPI4 glitch (contact bounce / EMI)
+ * either corrupts the command frame (FPGA drops it, mailbox stays empty) or
+ * the response header (poll mismatch). Re-issuing the whole transaction with
+ * a fresh seq absorbs both. Register accesses are idempotent, so a blind
+ * re-issue is safe even when the first write actually landed. */
+#define FPGA_AXIL_TXN_RETRIES         2U
+#define FPGA_AXIL_TXN_BACKOFF_US      200U
+/* On non-final attempts give up polling the mailbox early: if no response
+ * showed up after this many polls the command frame was almost certainly
+ * lost, and re-issuing beats burning the full poll budget. */
+#define FPGA_AXIL_TXN_EARLY_POLLS     40U
 #define FPGA_AXIL_MAX_PAYLOAD         (FPGA_AXIL_SCOPE_BLOCK_RSP_OVERHEAD + \
                                        (FPGA_AXIL_SCOPE_BLOCK_MAX_SAMPLES * 2U))
 #define FPGA_AXIL_FRAME_HDR_LEN       6U
@@ -46,6 +57,9 @@ static uint8_t s_rx_frame[FPGA_AXIL_MAX_FRAME_LEN] GPDMA_BUFFER;
 volatile uint32_t g_fpga_axil_debug[6];
 volatile uint32_t g_fpga_axil_error_debug[8];
 volatile uint32_t g_fpga_axil_clock_debug[6];
+/* Link-quality gauges: retries absorbed vs transactions lost for good. */
+volatile uint32_t g_fpga_axil_txn_retry_count;
+volatile uint32_t g_fpga_axil_txn_fail_count;
 
 static uint32_t load_le32(const uint8_t *p);
 
@@ -471,16 +485,31 @@ HAL_StatusTypeDef fpga_axil_read32(fpga_axil_channel_t *ch,
                                    uint32_t address,
                                    uint32_t *data)
 {
-  int state;
-  if (issue_read(ch, address) != HAL_OK)
+  for (uint32_t attempt = 0U; attempt <= FPGA_AXIL_TXN_RETRIES; ++attempt)
   {
-    return HAL_ERROR;
+    int state;
+    uint32_t poll_budget = (attempt < FPGA_AXIL_TXN_RETRIES) ?
+                           FPGA_AXIL_TXN_EARLY_POLLS : FPGA_AXIL_RESPONSE_RETRIES;
+    if (attempt != 0U)
+    {
+      g_fpga_axil_txn_retry_count++;
+      sys_delay_us(FPGA_AXIL_TXN_BACKOFF_US);
+    }
+    if (issue_read(ch, address) != HAL_OK)
+    {
+      continue;
+    }
+    do
+    {
+      state = poll_response(ch, data);
+    } while ((state == 0) && (ch->response_retries < poll_budget));
+    if (state > 0)
+    {
+      return HAL_OK;
+    }
   }
-  do
-  {
-    state = poll_response(ch, data);
-  } while (state == 0);
-  return (state > 0) ? HAL_OK : HAL_ERROR;
+  g_fpga_axil_txn_fail_count++;
+  return HAL_ERROR;
 }
 
 HAL_StatusTypeDef fpga_axil_write32(fpga_axil_channel_t *ch,
@@ -489,16 +518,31 @@ HAL_StatusTypeDef fpga_axil_write32(fpga_axil_channel_t *ch,
                                     uint8_t strobe)
 {
   uint32_t ignored = 0U;
-  int state;
-  if (issue_write(ch, address, data, strobe) != HAL_OK)
+  for (uint32_t attempt = 0U; attempt <= FPGA_AXIL_TXN_RETRIES; ++attempt)
   {
-    return HAL_ERROR;
+    int state;
+    uint32_t poll_budget = (attempt < FPGA_AXIL_TXN_RETRIES) ?
+                           FPGA_AXIL_TXN_EARLY_POLLS : FPGA_AXIL_RESPONSE_RETRIES;
+    if (attempt != 0U)
+    {
+      g_fpga_axil_txn_retry_count++;
+      sys_delay_us(FPGA_AXIL_TXN_BACKOFF_US);
+    }
+    if (issue_write(ch, address, data, strobe) != HAL_OK)
+    {
+      continue;
+    }
+    do
+    {
+      state = poll_response(ch, &ignored);
+    } while ((state == 0) && (ch->response_retries < poll_budget));
+    if (state > 0)
+    {
+      return HAL_OK;
+    }
   }
-  do
-  {
-    state = poll_response(ch, &ignored);
-  } while (state == 0);
-  return (state > 0) ? HAL_OK : HAL_ERROR;
+  g_fpga_axil_txn_fail_count++;
+  return HAL_ERROR;
 }
 
 HAL_StatusTypeDef fpga_axil_scope_read_block(fpga_axil_channel_t *ch,
@@ -518,16 +562,29 @@ HAL_StatusTypeDef fpga_axil_scope_read_block(fpga_axil_channel_t *ch,
     return HAL_ERROR;
   }
 
-  if (issue_scope_block_read(ch, read_addr_reg, data_a_reg, data_b_reg,
-                             start_index, count) != HAL_OK)
+  for (uint32_t attempt = 0U; attempt <= FPGA_AXIL_TXN_RETRIES; ++attempt)
   {
-    return HAL_ERROR;
+    uint32_t poll_budget = (attempt < FPGA_AXIL_TXN_RETRIES) ?
+                           FPGA_AXIL_TXN_EARLY_POLLS : FPGA_AXIL_RESPONSE_RETRIES;
+    if (attempt != 0U)
+    {
+      g_fpga_axil_txn_retry_count++;
+      sys_delay_us(FPGA_AXIL_TXN_BACKOFF_US);
+    }
+    if (issue_scope_block_read(ch, read_addr_reg, data_a_reg, data_b_reg,
+                               start_index, count) != HAL_OK)
+    {
+      continue;
+    }
+    do
+    {
+      state = poll_scope_block_response(ch, start_index, count, samples_a, samples_b);
+    } while ((state == 0) && (ch->response_retries < poll_budget));
+    if (state > 0)
+    {
+      return HAL_OK;
+    }
   }
-
-  do
-  {
-    state = poll_scope_block_response(ch, start_index, count, samples_a, samples_b);
-  } while (state == 0);
-
-  return (state > 0) ? HAL_OK : HAL_ERROR;
+  g_fpga_axil_txn_fail_count++;
+  return HAL_ERROR;
 }

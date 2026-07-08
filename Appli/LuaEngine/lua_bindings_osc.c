@@ -412,7 +412,8 @@ static int lua_osc_measure(lua_State *L)
     return 1;
 }
 
-static void lua_osc_add_config_float(lua_State *L, int table_index, int *out_index,
+static void lua_osc_add_config_float(lua_State *L, int batch, int table_index,
+                                     int *out_index,
                                      const char *field, ui_backend_cmd_type_t type,
                                      ui_channel_t channel)
 {
@@ -421,12 +422,13 @@ static void lua_osc_add_config_float(lua_State *L, int table_index, int *out_ind
         uint32_t seq = 0U;
         ui_backend_result_t result =
             lua_osc_submit_raw(type, channel, 0U, (float)luaL_checknumber(L, -1), 0, 0U, &seq);
-        lua_bindings_batch_add_result(L, out_index, field, result, seq);
+        lua_bindings_batch_add_result(L, batch, out_index, field, result, seq);
     }
     lua_pop(L, 1);
 }
 
-static void lua_osc_add_config_bool(lua_State *L, int table_index, int *out_index,
+static void lua_osc_add_config_bool(lua_State *L, int batch, int table_index,
+                                    int *out_index,
                                     const char *field, ui_backend_cmd_type_t type,
                                     ui_channel_t channel)
 {
@@ -437,7 +439,7 @@ static void lua_osc_add_config_bool(lua_State *L, int table_index, int *out_inde
         ui_backend_result_t result =
             lua_osc_submit_raw(type, channel, 0U, 0.0f, enabled ? 1 : 0,
                                enabled ? 1U : 0U, &seq);
-        lua_bindings_batch_add_result(L, out_index, field, result, seq);
+        lua_bindings_batch_add_result(L, batch, out_index, field, result, seq);
     }
     lua_pop(L, 1);
 }
@@ -445,13 +447,14 @@ static void lua_osc_add_config_bool(lua_State *L, int table_index, int *out_inde
 static int lua_osc_configure(lua_State *L)
 {
     int out_index = 1;
+    int batch;
 
     luaL_checktype(L, 1, LUA_TTABLE);
-    lua_bindings_batch_begin(L);
+    batch = lua_bindings_batch_begin(L);
 
-    lua_osc_add_config_float(L, 1, &out_index, "time_scale",
+    lua_osc_add_config_float(L, batch, 1, &out_index, "time_scale",
                              UI_BACKEND_CMD_OSC_SET_TIME_SCALE, UI_CH_NONE);
-    lua_osc_add_config_float(L, 1, &out_index, "time_offset",
+    lua_osc_add_config_float(L, batch, 1, &out_index, "time_offset",
                              UI_BACKEND_CMD_OSC_SET_TIME_OFFSET, UI_CH_NONE);
 
     lua_getfield(L, 1, "acquire_mode");
@@ -466,7 +469,7 @@ static int lua_osc_configure(lua_State *L)
         ui_backend_result_t result =
             lua_osc_submit_raw(UI_BACKEND_CMD_OSC_SET_ACQUIRE_MODE, UI_CH_NONE, 0U,
                                0.0f, mode, (uint32_t)mode, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "acquire_mode", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "acquire_mode", result, seq);
     }
     lua_pop(L, 1);
 
@@ -482,7 +485,7 @@ static int lua_osc_configure(lua_State *L)
         ui_backend_result_t result =
             lua_osc_submit_raw(UI_BACKEND_CMD_OSC_SET_TRIGGER_MODE, UI_CH_NONE, 0U,
                                0.0f, mode, (uint32_t)mode, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "trigger_mode", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "trigger_mode", result, seq);
     }
     lua_pop(L, 1);
 
@@ -497,7 +500,7 @@ static int lua_osc_configure(lua_State *L)
         ui_backend_result_t result =
             lua_osc_submit_raw(UI_BACKEND_CMD_OSC_SET_TRIGGER_SOURCE, UI_CH_NONE, 0U,
                                0.0f, (int32_t)channel, (uint32_t)channel, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "trigger_source", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "trigger_source", result, seq);
     }
     lua_pop(L, 1);
 
@@ -513,7 +516,7 @@ static int lua_osc_configure(lua_State *L)
         ui_backend_result_t result =
             lua_osc_submit_raw(UI_BACKEND_CMD_OSC_SET_TRIGGER_SLOPE, UI_CH_NONE, 0U,
                                0.0f, slope, (uint32_t)slope, &seq);
-        lua_bindings_batch_add_result(L, &out_index, "trigger_slope", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "trigger_slope", result, seq);
     }
     lua_pop(L, 1);
 
@@ -523,15 +526,15 @@ static int lua_osc_configure(lua_State *L)
         if (lua_istable(L, -1)) {
             int ch_table = lua_gettop(L);
             ui_channel_t channel = (ui_channel_t)ch;
-            lua_osc_add_config_float(L, ch_table, &out_index, "vscale",
+            lua_osc_add_config_float(L, batch, ch_table, &out_index, "vscale",
                                      UI_BACKEND_CMD_OSC_SET_VOLTAGE_SCALE, channel);
-            lua_osc_add_config_float(L, ch_table, &out_index, "voffset",
+            lua_osc_add_config_float(L, batch, ch_table, &out_index, "voffset",
                                      UI_BACKEND_CMD_OSC_SET_VOLTAGE_OFFSET, channel);
-            lua_osc_add_config_float(L, ch_table, &out_index, "trigger_level",
+            lua_osc_add_config_float(L, batch, ch_table, &out_index, "trigger_level",
                                      UI_BACKEND_CMD_OSC_SET_TRIGGER_LEVEL, channel);
-            lua_osc_add_config_bool(L, ch_table, &out_index, "enabled",
+            lua_osc_add_config_bool(L, batch, ch_table, &out_index, "enabled",
                                     UI_BACKEND_CMD_OSC_SET_CHANNEL_ENABLED, channel);
-            lua_osc_add_config_bool(L, ch_table, &out_index, "waveform",
+            lua_osc_add_config_bool(L, batch, ch_table, &out_index, "waveform",
                                     UI_BACKEND_CMD_OSC_SET_WAVEFORM_ENABLED, channel);
 
             lua_getfield(L, ch_table, "coupling");
@@ -546,7 +549,7 @@ static int lua_osc_configure(lua_State *L)
                 ui_backend_result_t result =
                     lua_osc_submit_raw(UI_BACKEND_CMD_OSC_SET_COUPLING, channel, 0U,
                                        0.0f, coupling, (uint32_t)coupling, &seq);
-                lua_bindings_batch_add_result(L, &out_index, "coupling", result, seq);
+                lua_bindings_batch_add_result(L, batch, &out_index, "coupling", result, seq);
             }
             lua_pop(L, 1);
 
@@ -561,7 +564,7 @@ static int lua_osc_configure(lua_State *L)
                 ui_backend_result_t result =
                     lua_osc_submit_raw(UI_BACKEND_CMD_OSC_SET_INPUT_RANGE, channel, 0U,
                                        0.0f, (int32_t)probe, (uint32_t)probe, &seq);
-                lua_bindings_batch_add_result(L, &out_index, "probe", result, seq);
+                lua_bindings_batch_add_result(L, batch, &out_index, "probe", result, seq);
             }
             lua_pop(L, 1);
         }

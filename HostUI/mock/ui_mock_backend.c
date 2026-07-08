@@ -506,9 +506,11 @@ static void mock_timer_cb(lv_timer_t *timer)
     g_ui_fpga_backend_ticks++;
     (void)ui_backend_cmd_mark_timeouts(now, MOCK_CMD_TIMEOUT_MS);
 
-    /* Remote readback pump (REMOTE mode only; rate-limited internally).
-     * Link heartbeat/reconnect runs on the remote_link worker thread. */
+    /* Remote readback pump + continuous LCR drift write (REMOTE mode only;
+     * both rate-limited internally). Link heartbeat/reconnect runs on the
+     * remote_link worker thread. */
     remote_backend_poll_readings();
+    remote_backend_drive_lcr_write();
 
     while (ui_backend_cmd_pop(&cmd)) {
         mock_process_command(&cmd);

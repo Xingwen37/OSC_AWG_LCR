@@ -91,6 +91,7 @@ RC:GET OSCCH <ch>
 RC:GET MEAS <ch>
 RC:GET AWG <ch>
 RC:GET INFO
+RC:LCRSET primary=.. q=.. d=.. esr=.. z=.. theta=..
 ```
 
 - `RC:CMD` submits one `ui_backend_cmd` (fields are the raw enum/values from
@@ -107,6 +108,13 @@ RC:GET INFO
 - `RC:CMD` blocks the WiFi thread while waiting for the ack; commands are
   processed serially, so a long-running command (e.g. SINGLE with a slow
   trigger) delays subsequent TCP commands until it resolves or times out.
+- `RC:LCRSET` is a host->device override: it writes the given LCR readings
+  straight into the device data layer (`lcr_data_set_measurement`), so the
+  instrument's own screen shows them and the next `RC:GET LCR` mirrors them
+  back to the host. Fields are optional (omitted ones keep current); `primary`
+  is in display base units (nF/mH/Ohm). Reply: `OK LCRSET` / `ERR LCRSET
+  code=..`. (Measurements are normally device->host; this is the deliberate
+  bench/demo path for pushing values the other way.)
 
 ## Path Rules
 

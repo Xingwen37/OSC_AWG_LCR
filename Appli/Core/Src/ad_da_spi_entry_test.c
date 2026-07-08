@@ -6,7 +6,7 @@
 
 #define AD_DA_SPI_ENTRY_ALL_MASK ((1UL << AD_DA_SPI_ENTRY_COUNT) - 1UL)
 #define AD_DA_SPI_ENTRY_ID        0x41444441UL
-#define AD_DA_SPI_ENTRY_VERSION   0x00040000UL
+#define AD_DA_SPI_ENTRY_VERSION   0x00050000UL
 #define AD_DA_SPI_ENTRY_STROBE    0x0FU
 
 volatile uint32_t g_ad_da_spi_entry_done;

@@ -66,6 +66,9 @@ class FakeDevice:
                     for _ in range(2)]
         self.lcr = dict(primary=1, freq=1000.0, level=1.0,
                         en=1, eq=0, rng=0, cond=0)
+        # LCR measurement readings (display units), overwritten by RC:LCRSET.
+        self.lcr_meas = dict(value=68.0, q=9.5, d=0.105,
+                             esr=2.4, z=234.0, theta=-84.2)
 
     def wobble(self, scale=1.0):
         t = time.monotonic() - self.start
@@ -140,18 +143,26 @@ class FakeDevice:
             self.seq += 1
             return self.seq, actual
 
+    def set_lcr_meas(self, kv):
+        """RC:LCRSET: overwrite stored LCR readings (display units)."""
+        with self.lock:
+            for host_key, dev_key in (("primary", "value"), ("q", "q"),
+                                      ("d", "d"), ("esr", "esr"),
+                                      ("z", "z"), ("theta", "theta")):
+                if host_key in kv:
+                    self.lcr_meas[dev_key] = float(kv[host_key])
+
     def get_line(self, what):
         with self.lock:
-            w = self.wobble()
             if what == "LCR":
-                # value in display base units (nF for C), like the real MCU
-                return ("OK LCR ver=1 primary={primary} value={v:.6g} "
+                # Return exactly the last written readings so host-driven
+                # drift is visible verbatim (real MCU serves its data layer).
+                return ("OK LCR ver=1 primary={primary} value={value:.6g} "
                         "q={q:.6g} d={d:.6g} esr={esr:.6g} z={z:.6g} "
-                        "theta={th:.6g} freq={freq:.6g} level={level:.6g} "
+                        "theta={theta:.6g} freq={freq:.6g} level={level:.6g} "
                         "en={en} eq={eq} rng={rng} cond={cond}").format(
-                    v=68.0 + 0.3 * w, q=9.5 + 0.05 * w, d=0.105 + 0.001 * w,
-                    esr=2.4 + 0.02 * w, z=234.0 + w, th=-84.2 + 0.1 * w,
-                    **self.lcr)
+                    **self.lcr_meas, **self.lcr)
+            w = self.wobble()
             if what == "OSC":
                 return ("OK OSC run={run} acq={acq} tscale={tscale:.6g} "
                         "toffset={toffset:.6g} tmode={tmode} tsrc={tsrc} "
@@ -204,6 +215,9 @@ def handle_line(dev, line, verbose):
         resp = f"OK CMD seq={seq} state=acked actual={actual:.9g} code=0"
     elif line.startswith("RC:GET "):
         resp = dev.get_line(line[7:])
+    elif line.startswith("RC:LCRSET "):
+        dev.set_lcr_meas(parse_kv(line[10:]))
+        resp = "OK LCRSET"
     else:
         resp = "ERR BAD_CMD"
     if verbose:

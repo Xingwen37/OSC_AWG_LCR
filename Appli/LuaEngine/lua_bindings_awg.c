@@ -132,13 +132,14 @@ static int lua_awg_configure(lua_State *L)
 {
     ui_channel_t channel;
     int out_index = 1;
+    int batch;
 
     if (!lua_bindings_check_channel(L, 1, &channel)) {
         return lua_bindings_push_error(L, "AWG channel must be 1/2, ch1, or ch2");
     }
     luaL_checktype(L, 2, LUA_TTABLE);
 
-    lua_bindings_batch_begin(L);
+    batch = lua_bindings_batch_begin(L);
 
     lua_getfield(L, 2, "freq");
     if (!lua_isnil(L, -1)) {
@@ -146,7 +147,7 @@ static int lua_awg_configure(lua_State *L)
         ui_backend_result_t result = lua_awg_submit_param_value(channel, AWG_PARAM_FREQ,
                                                                 (float)luaL_checknumber(L, -1),
                                                                 &seq);
-        lua_bindings_batch_add_result(L, &out_index, "freq", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "freq", result, seq);
     }
     lua_pop(L, 1);
 
@@ -156,7 +157,7 @@ static int lua_awg_configure(lua_State *L)
         ui_backend_result_t result = lua_awg_submit_param_value(channel, AWG_PARAM_VPP,
                                                                 (float)luaL_checknumber(L, -1),
                                                                 &seq);
-        lua_bindings_batch_add_result(L, &out_index, "vpp", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "vpp", result, seq);
     }
     lua_pop(L, 1);
 
@@ -166,7 +167,7 @@ static int lua_awg_configure(lua_State *L)
         ui_backend_result_t result = lua_awg_submit_param_value(channel, AWG_PARAM_OFFSET,
                                                                 (float)luaL_checknumber(L, -1),
                                                                 &seq);
-        lua_bindings_batch_add_result(L, &out_index, "offset", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "offset", result, seq);
     }
     lua_pop(L, 1);
 
@@ -187,7 +188,7 @@ static int lua_awg_configure(lua_State *L)
                                      (int32_t)wave,
                                      (uint32_t)wave,
                                      &seq);
-        lua_bindings_batch_add_result(L, &out_index, "wave", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "wave", result, seq);
     }
     lua_pop(L, 1);
 
@@ -204,7 +205,7 @@ static int lua_awg_configure(lua_State *L)
                                 enabled ? 1 : 0,
                                 enabled ? 1U : 0U,
                                 &seq);
-        lua_bindings_batch_add_result(L, &out_index, "output", result, seq);
+        lua_bindings_batch_add_result(L, batch, &out_index, "output", result, seq);
     }
     lua_pop(L, 1);
 

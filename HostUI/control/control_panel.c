@@ -97,8 +97,20 @@ static void apply_cb(lv_event_t *e)
         if (end != txt) *fields[i] = f;
     }
 
+    /* Store the baseline (mode MANUAL, drift OFF) in both modes: LOCAL uses
+     * it to drive the mock; REMOTE uses it as the wobble base for the
+     * continuous drift writer (remote_backend_drive_lcr_write). */
     lcr_inject_set_manual(&v);
-    /* set_manual implies drift OFF — reflect that on the switch. */
+
+    if (remote_backend_get_mode() == REMOTE_BACKEND_MODE_REMOTE) {
+        /* Connected: one-shot write into the real device (RC:LCRSET) so its
+         * own screen shows the values; the RC:GET LCR poll mirrors them back.
+         * primary is converted SI -> display base units for the current
+         * function (same convention as the readback path). */
+        remote_backend_write_lcr(lcr_inject_primary_si_to_display(v.primary),
+                                 v.q, v.d, v.esr, v.z, v.theta);
+    }
+    /* Manual set implies drift OFF — reflect that on the switch. */
     lv_obj_remove_state(s_drift_sw, LV_STATE_CHECKED);
 }
 
@@ -106,7 +118,18 @@ static void drift_sw_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
     if (!s_panel_alive) return;
-    lcr_inject_set_drift(lv_obj_has_state(s_drift_sw, LV_STATE_CHECKED));
+    bool on = lv_obj_has_state(s_drift_sw, LV_STATE_CHECKED);
+    lcr_inject_set_drift(on);
+
+    /* REMOTE: turning drift ON starts the continuous wobble writer
+     * (remote_backend_drive_lcr_write); turning it OFF settles the device
+     * back to the clean baseline with one write. */
+    if (!on && remote_backend_get_mode() == REMOTE_BACKEND_MODE_REMOTE) {
+        lcr_inject_values_t v;
+        lcr_inject_get(&v, NULL, NULL);
+        remote_backend_write_lcr(lcr_inject_primary_si_to_display(v.primary),
+                                 v.q, v.d, v.esr, v.z, v.theta);
+    }
 }
 
 /* Connect/Disconnect toggle for the remote device link. */

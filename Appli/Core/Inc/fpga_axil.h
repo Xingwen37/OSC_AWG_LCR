@@ -47,6 +47,11 @@ typedef struct
   volatile uint32_t *last_hal_status;
 } fpga_axil_channel_t;
 
+/* Link-quality gauges: transient glitches absorbed by transaction retry vs
+ * transactions that failed even after all retries. */
+extern volatile uint32_t g_fpga_axil_txn_retry_count;
+extern volatile uint32_t g_fpga_axil_txn_fail_count;
+
 void fpga_axil_channel_init(fpga_axil_channel_t *ch,
                             SPI_HandleTypeDef *hspi,
                             GPIO_TypeDef *cs_port,

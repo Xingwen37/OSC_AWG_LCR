@@ -202,16 +202,22 @@ int lua_bindings_wait(lua_State *L, const char *module_name)
     }
 }
 
-void lua_bindings_batch_begin(lua_State *L)
+int lua_bindings_batch_begin(lua_State *L)
 {
     lua_newtable(L);
+    return lua_gettop(L);
 }
 
-void lua_bindings_batch_add_result(lua_State *L, int *array_index,
+void lua_bindings_batch_add_result(lua_State *L, int batch_index, int *array_index,
                                    const char *name,
                                    ui_backend_result_t result,
                                    uint32_t seq)
 {
+    /* Callers hold fetched field values on the stack while calling this, so
+     * the batch table must be addressed by its absolute index. The old
+     * lua_rawseti(L, -2, ...) variant stored into whatever happened to sit
+     * below the entry - with `freq = 1000` that was the number 1000, which
+     * the VM then dereferenced as a Table* (HardFault at 0x3F0). */
     lua_createtable(L, 0, 4);
     lua_pushstring(L, name);
     lua_setfield(L, -2, "name");
@@ -221,5 +227,5 @@ void lua_bindings_batch_add_result(lua_State *L, int *array_index,
     lua_setfield(L, -2, "seq");
     lua_pushinteger(L, (lua_Integer)result);
     lua_setfield(L, -2, "result");
-    lua_rawseti(L, -2, (*array_index)++);
+    lua_rawseti(L, batch_index, (*array_index)++);
 }

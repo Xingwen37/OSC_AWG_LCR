@@ -229,11 +229,31 @@ static uint32_t clamp_u32(uint32_t value, uint32_t min_value, uint32_t max_value
 
 static HAL_StatusTypeDef verify_identity(fpga_axil_channel_t *ch)
 {
-    uint32_t id;
-    uint32_t version;
+    uint32_t id = 0U;
+    uint32_t version = 0U;
     uint32_t clock_hz;
+    HAL_StatusTypeDef id_status = HAL_ERROR;
+    HAL_StatusTypeDef version_status = HAL_ERROR;
 
-    if (read32(ch, AC7100B_AD_DA_REG_ID, &id) != HAL_OK)
+    /* Re-init runs right after a rejected command, i.e. exactly when the
+     * link just glitched - a single failed read here used to escalate one
+     * transient error into a sticky ERR_ID. Give the pair a few tries on
+     * top of the fpga_axil transaction retry. */
+    for (uint32_t attempt = 0U; attempt < 3U; ++attempt)
+    {
+        id_status = read32(ch, AC7100B_AD_DA_REG_ID, &id);
+        if (id_status != HAL_OK)
+        {
+            continue;
+        }
+        version_status = read32(ch, AC7100B_AD_DA_REG_VERSION, &version);
+        if (version_status == HAL_OK)
+        {
+            break;
+        }
+    }
+
+    if (id_status != HAL_OK)
     {
         g_ui_fpga_backend_fpga_id_valid = 0U;
         (void)cache_fpga_identity_from_axil_debug();
@@ -243,7 +263,7 @@ static HAL_StatusTypeDef verify_identity(fpga_axil_channel_t *ch)
     g_ui_fpga_backend_fpga_id = id;
     g_ui_fpga_backend_fpga_id_valid = 1U;
 
-    if (read32(ch, AC7100B_AD_DA_REG_VERSION, &version) != HAL_OK)
+    if (version_status != HAL_OK)
     {
         g_ui_fpga_backend_fpga_version_valid = 0U;
         (void)cache_fpga_identity_from_axil_debug();
