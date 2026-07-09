@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1110" viewBox="0 0 1800 1110">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif; fill: #222; }
+      .title { font-size: 54px; font-weight: 800; }
+      .section-title { font-size: 33px; font-weight: 800; }
+      .box-title { font-size: 29px; font-weight: 800; }
+      .box-text { font-size: 24px; }
+      .label { font-size: 22px; }
+      .note { font-size: 23px; }
+      .outer { fill: #fbfcfe; stroke: #c9d3e1; stroke-width: 3; }
+      .gen-zone { fill: #f7fbff; stroke: #2b6f9f; stroke-width: 3; }
+      .scope-zone { fill: #fbfff8; stroke: #348b47; stroke-width: 3; }
+      .bridge-zone { fill: #fffaf2; stroke: #c9791f; stroke-width: 3; }
+      .ctrl-zone { fill: #fbfbfd; stroke: #6d7685; stroke-width: 3; }
+      .blue { fill: #dceefc; stroke: #2b6f9f; stroke-width: 3; }
+      .orange { fill: #fff0d8; stroke: #c9791f; stroke-width: 3; }
+      .purple { fill: #eee2fb; stroke: #754fa3; stroke-width: 3; }
+      .red { fill: #ffe8e8; stroke: #bd4d4d; stroke-width: 3; }
+      .green { fill: #e6f7e9; stroke: #348b47; stroke-width: 3; }
+      .gray { fill: #f5f7fa; stroke: #6d7685; stroke-width: 3; }
+      .wifi { fill: #e8f7ff; stroke: #277ca7; stroke-width: 3; }
+      .arrow { fill: none; stroke: #555d69; stroke-width: 3; marker-end: url(#arrow); }
+      .arrow-blue { fill: none; stroke: #2b6f9f; stroke-width: 3; marker-end: url(#arrow-blue); }
+      .arrow-orange { fill: none; stroke: #c9791f; stroke-width: 3; marker-end: url(#arrow-orange); }
+      .arrow-green { fill: none; stroke: #348b47; stroke-width: 3; marker-end: url(#arrow-green); }
+      .arrow-red { fill: none; stroke: #bd4d4d; stroke-width: 3; marker-end: url(#arrow-red); }
+      .ctrl-arrow { fill: none; stroke: #6d7685; stroke-width: 2.5; stroke-dasharray: 9 7; marker-end: url(#arrow); }
+      .tag { fill: white; stroke-width: 2; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#555d69"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2b6f9f"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#c9791f"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#348b47"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#bd4d4d"/>
+    </marker>
+  </defs>
+
+  <rect x="70" y="135" width="1660" height="905" rx="26" class="outer"/>
+  <text x="900" y="100" text-anchor="middle" class="title">基于 FPGA 与 STM32 的信号发生器 / 示波器系统整体框图</text>
+
+  <rect x="110" y="175" width="1580" height="270" rx="22" class="gen-zone"/>
+  <text x="140" y="235" class="section-title" fill="#2b6f9f">一、信号发生器部分</text>
+
+  <rect x="195" y="292" width="220" height="112" rx="18" class="blue"/>
+  <text x="305" y="338" text-anchor="middle" class="box-title">FPGA 主控</text>
+  <text x="305" y="368" text-anchor="middle" class="box-text">产生控制时序</text>
+  <text x="305" y="398" text-anchor="middle" class="box-text">配置 DA / AD</text>
+
+  <rect x="520" y="292" width="220" height="112" rx="18" class="orange"/>
+  <text x="630" y="338" text-anchor="middle" class="box-title">DA 模块</text>
+  <text x="630" y="368" text-anchor="middle" class="box-text">AD9708</text>
+  <text x="630" y="398" text-anchor="middle" class="box-text">数字量 → 模拟量</text>
+
+  <rect x="845" y="292" width="230" height="112" rx="18" class="purple"/>
+  <text x="960" y="338" text-anchor="middle" class="box-title">AGC + 滤波</text>
+  <text x="960" y="368" text-anchor="middle" class="box-text">运放增益控制</text>
+  <text x="960" y="398" text-anchor="middle" class="box-text">滤除高频杂波</text>
+
+  <rect x="1190" y="292" width="230" height="112" rx="18" class="purple"/>
+  <text x="1305" y="338" text-anchor="middle" class="box-title">缓冲器</text>
+  <text x="1305" y="368" text-anchor="middle" class="box-text">OPA227 + BUF634</text>
+  <text x="1305" y="398" text-anchor="middle" class="box-text">提高驱动能力</text>
+
+  <rect x="1515" y="282" width="125" height="132" rx="18" class="red"/>
+  <text x="1578" y="338" text-anchor="middle" class="box-title">信号</text>
+  <text x="1578" y="374" text-anchor="middle" class="box-title">输出端子</text>
+
+  <path d="M 415 348 L 520 348" class="arrow-blue"/>
+  <rect x="402" y="324" width="132" height="34" rx="8" class="tag" stroke="#2b6f9f"/>
+  <text x="468" y="349" text-anchor="middle" class="label" fill="#2b6f9f">数字波形数据</text>
+  <path d="M 740 348 L 845 348" class="arrow-orange"/>
+  <rect x="744" y="324" width="102" height="34" rx="8" class="tag" stroke="#c9791f"/>
+  <text x="795" y="349" text-anchor="middle" class="label" fill="#c9791f">模拟波形</text>
+  <path d="M 1075 348 L 1190 348" class="arrow"/>
+  <rect x="1088" y="324" width="128" height="34" rx="8" class="tag" stroke="#754fa3"/>
+  <text x="1152" y="349" text-anchor="middle" class="label" fill="#754fa3">调理后信号</text>
+  <path d="M 1420 348 L 1515 348" class="arrow-red"/>
+  <rect x="1450" y="324" width="62" height="34" rx="8" class="tag" stroke="#bd4d4d"/>
+  <text x="1481" y="349" text-anchor="middle" class="label" fill="#bd4d4d">输出</text>
+
+  <rect x="110" y="486" width="760" height="170" rx="22" class="ctrl-zone"/>
+  <text x="140" y="542" class="section-title" fill="#6d7685">四、STM32 模块</text>
+  <rect x="225" y="560" width="340" height="72" rx="14" class="gray"/>
+  <text x="395" y="604" text-anchor="middle" class="box-title">STM32N6 协处理模块</text>
+  <text x="395" y="630" text-anchor="middle" class="box-text">AI 训练 / 外设管理</text>
+  <rect x="650" y="560" width="155" height="72" rx="14" class="wifi"/>
+  <text x="728" y="604" text-anchor="middle" class="box-title">WIFI 模块</text>
+  <text x="728" y="630" text-anchor="middle" class="box-text">无线通信</text>
+  <path d="M 565 596 L 650 596" class="arrow-blue"/>
+  <rect x="583" y="572" width="58" height="32" rx="8" class="tag" stroke="#277ca7"/>
+  <text x="612" y="596" text-anchor="middle" class="label" fill="#277ca7">控制</text>
+
+  <rect x="960" y="486" width="680" height="170" rx="22" class="bridge-zone"/>
+  <text x="990" y="542" class="section-title" fill="#c9791f">三、电桥部分</text>
+  <rect x="1165" y="558" width="260" height="76" rx="16" class="orange"/>
+  <text x="1295" y="603" text-anchor="middle" class="box-title">电桥 / 被测阻抗</text>
+  <text x="1295" y="628" text-anchor="middle" class="box-text">连接输出端与输入端</text>
+
+  <path d="M 1578 414 L 1578 596 L 1425 596" class="arrow-red"/>
+  <path d="M 1295 634 L 1295 700 L 1590 700 L 1590 790" class="arrow-red"/>
+  <path d="M 565 560 L 565 520 L 930 520 L 930 596 L 1165 596" class="ctrl-arrow"/>
+
+  <path d="M 305 404 L 305 456 L 150 456 L 150 596 L 225 596" class="ctrl-arrow"/>
+
+  <rect x="110" y="704" width="1580" height="260" rx="22" class="scope-zone"/>
+  <text x="140" y="762" class="section-title" fill="#348b47">二、示波器采集部分</text>
+
+  <rect x="1530" y="790" width="120" height="132" rx="18" class="red"/>
+  <text x="1590" y="846" text-anchor="middle" class="box-title">被测</text>
+  <text x="1590" y="882" text-anchor="middle" class="box-title">输入端子</text>
+
+  <rect x="1200" y="800" width="230" height="112" rx="18" class="orange"/>
+  <text x="1315" y="842" text-anchor="middle" class="box-title">输入保护</text>
+  <text x="1315" y="872" text-anchor="middle" class="box-text">前端隔离 / 过压保护</text>
+  <text x="1315" y="902" text-anchor="middle" class="box-text">限幅保护</text>
+
+  <rect x="880" y="800" width="220" height="112" rx="18" class="orange"/>
+  <text x="990" y="846" text-anchor="middle" class="box-title">AD 模块</text>
+  <text x="990" y="876" text-anchor="middle" class="box-text">AD9288</text>
+  <text x="990" y="906" text-anchor="middle" class="box-text">模拟量 → 数字量</text>
+
+  <rect x="560" y="790" width="225" height="132" rx="18" class="green"/>
+  <text x="673" y="836" text-anchor="middle" class="box-title">FPGA 主控</text>
+  <text x="673" y="866" text-anchor="middle" class="box-text">采样时序控制</text>
+  <text x="673" y="896" text-anchor="middle" class="box-text">数据缓存 / 处理</text>
+
+  <rect x="215" y="790" width="235" height="132" rx="18" class="gray"/>
+  <text x="333" y="832" text-anchor="middle" class="box-title">显示 / 上位机</text>
+  <text x="333" y="866" text-anchor="middle" class="box-title">数据接口</text>
+  <text x="333" y="896" text-anchor="middle" class="box-text">波形显示 / 数据传输</text>
+
+  <path d="M 1530 856 L 1430 856" class="arrow-red"/>
+  <rect x="1440" y="832" width="82" height="34" rx="8" class="tag" stroke="#bd4d4d"/>
+  <text x="1481" y="857" text-anchor="middle" class="label" fill="#bd4d4d">被测信号</text>
+  <path d="M 1200 856 L 1100 856" class="arrow-orange"/>
+  <rect x="1118" y="832" width="78" height="34" rx="8" class="tag" stroke="#c9791f"/>
+  <text x="1157" y="857" text-anchor="middle" class="label" fill="#c9791f">保护后</text>
+  <path d="M 880 856 L 785 856" class="arrow-orange"/>
+  <rect x="792" y="832" width="96" height="34" rx="8" class="tag" stroke="#c9791f"/>
+  <text x="840" y="857" text-anchor="middle" class="label" fill="#c9791f">采样数据</text>
+  <path d="M 560 856 L 450 856" class="arrow-green"/>
+  <rect x="450" y="832" width="128" height="34" rx="8" class="tag" stroke="#348b47"/>
+  <text x="514" y="857" text-anchor="middle" class="label" fill="#348b47">处理后数据</text>
+  <path d="M 395 632 L 395 676 L 673 676 L 673 790" class="ctrl-arrow"/>
+
+  <rect x="140" y="1010" width="1520" height="58" rx="14" fill="#ffffff" stroke="#c9d3e1" stroke-width="3"/>
+  <text x="165" y="1048" class="note">整体关系：FPGA 控制 DA 输出链路和 AD 采集链路；电桥连接信号输出端子与被测输入端子；STM32N6 负责控制扩展、WIFI 通信及系统协同。</text>
+</svg>

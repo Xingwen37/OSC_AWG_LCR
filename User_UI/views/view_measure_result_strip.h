@@ -21,11 +21,17 @@ typedef enum {
     UI_MEASURE_SOURCE_COUNT
 } ui_measure_source_t;
 
+typedef void (*ui_measure_result_click_cb_t)(ui_measure_source_t source,
+                                             uint16_t source_index,
+                                             void *user_data);
+
 void view_measure_result_strip_init(lv_obj_t *screen);
 void view_measure_result_strip_set_source_items(ui_measure_source_t source,
                                                 const ui_measure_result_item_t *items,
                                                 uint16_t count);
 void view_measure_result_strip_set_source_enabled(ui_measure_source_t source, bool enabled);
+void view_measure_result_strip_set_click_cb(ui_measure_result_click_cb_t cb,
+                                            void *user_data);
 bool view_measure_result_strip_has_any_visible_items(void);
 bool view_measure_result_strip_has_visible_items(const ui_measure_result_item_t *items, uint16_t count);
 

@@ -28,6 +28,10 @@ static lv_obj_t *s_content;
 static lv_obj_t *s_cards[UI_MEASURE_RESULT_STRIP_MAX_ITEMS];
 static lv_obj_t *s_name_labels[UI_MEASURE_RESULT_STRIP_MAX_ITEMS];
 static lv_obj_t *s_value_labels[UI_MEASURE_RESULT_STRIP_MAX_ITEMS];
+static ui_measure_source_t s_card_sources[UI_MEASURE_RESULT_STRIP_MAX_ITEMS];
+static uint16_t s_card_source_indices[UI_MEASURE_RESULT_STRIP_MAX_ITEMS];
+static ui_measure_result_click_cb_t s_click_cb;
+static void *s_click_user_data;
 static measure_result_source_store_t s_sources[UI_MEASURE_SOURCE_COUNT] = {
     [UI_MEASURE_SOURCE_OSC] = {.enabled = true},
 };
@@ -69,6 +73,8 @@ static void refresh_strip(void)
             lv_obj_set_style_text_color(s_name_labels[slot], lv_color_hex(item->color), 0);
             lv_label_set_text(s_name_labels[slot], item->name);
             lv_label_set_text(s_value_labels[slot], item->value);
+            s_card_sources[slot] = (ui_measure_source_t)source;
+            s_card_source_indices[slot] = i;
             lv_obj_clear_flag(card, LV_OBJ_FLAG_HIDDEN);
 
             slot++;
@@ -91,6 +97,19 @@ static void refresh_strip(void)
         lv_obj_add_flag(s_root, LV_OBJ_FLAG_HIDDEN);
     }
     lv_obj_update_layout(s_root);
+}
+
+static void card_click_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED || !s_click_cb) return;
+
+    lv_obj_t *card = lv_event_get_current_target(event);
+    for (uint16_t i = 0; i < UI_MEASURE_RESULT_STRIP_MAX_ITEMS; i++) {
+        if (s_cards[i] == card && !lv_obj_has_flag(card, LV_OBJ_FLAG_HIDDEN)) {
+            s_click_cb(s_card_sources[i], s_card_source_indices[i], s_click_user_data);
+            return;
+        }
+    }
 }
 
 void view_measure_result_strip_init(lv_obj_t *screen)
@@ -129,9 +148,11 @@ void view_measure_result_strip_init(lv_obj_t *screen)
         lv_obj_set_style_border_color(card, lv_color_hex(0x58666D), 0);
         lv_obj_set_style_radius(card, 6, 0);
         lv_obj_set_style_pad_all(card, 2, 0);
-        lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(card, LV_OBJ_FLAG_EVENT_BUBBLE);
         lv_obj_add_flag(card, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_event_cb(card, card_click_event_cb, LV_EVENT_CLICKED, NULL);
 
         lv_obj_t *name = lv_label_create(card);
         lv_obj_set_pos(name, 3, 3);
@@ -186,6 +207,13 @@ void view_measure_result_strip_set_source_enabled(ui_measure_source_t source, bo
     if (source >= UI_MEASURE_SOURCE_COUNT) return;
     s_sources[source].enabled = enabled;
     refresh_strip();
+}
+
+void view_measure_result_strip_set_click_cb(ui_measure_result_click_cb_t cb,
+                                            void *user_data)
+{
+    s_click_cb = cb;
+    s_click_user_data = user_data;
 }
 
 bool view_measure_result_strip_has_any_visible_items(void)

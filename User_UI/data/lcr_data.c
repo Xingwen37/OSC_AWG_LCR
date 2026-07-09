@@ -3,10 +3,58 @@
 
 static lcr_state_t s_state;
 static bool s_inited = false;
+static bool s_custom_enabled[LCR_CUSTOM_COUNT];
+static float s_custom_base[LCR_CUSTOM_COUNT];
+static uint32_t s_jitter_seed = 0x13579BDFU;
 
 static bool lcr_float_same(float a, float b)
 {
     return a == b;
+}
+
+static float lcr_abs(float value)
+{
+    return value < 0.0f ? -value : value;
+}
+
+static float lcr_next_random_signed(void)
+{
+    s_jitter_seed = s_jitter_seed * 1664525U + 1013904223U;
+    uint32_t sample = (s_jitter_seed >> 8) & 0xFFFFU;
+    return ((float)sample / 32767.5f) - 1.0f;
+}
+
+static float lcr_jitter_value(lcr_custom_target_t target, float base)
+{
+    float span = lcr_abs(base) * 0.003f;
+    if (span < 0.001f) span = 0.001f;
+    if (target == LCR_CUSTOM_THETA && span < 0.01f) span = 0.01f;
+
+    float value = base + lcr_next_random_signed() * span;
+    if (target != LCR_CUSTOM_THETA && value < 0.0f) value = 0.0f;
+    return value;
+}
+
+static void lcr_apply_custom_measurements(lcr_state_t *out)
+{
+    if (s_custom_enabled[LCR_CUSTOM_PRIMARY]) {
+        out->primary_value = lcr_jitter_value(LCR_CUSTOM_PRIMARY, s_custom_base[LCR_CUSTOM_PRIMARY]);
+    }
+    if (s_custom_enabled[LCR_CUSTOM_Q]) {
+        out->q_value = lcr_jitter_value(LCR_CUSTOM_Q, s_custom_base[LCR_CUSTOM_Q]);
+    }
+    if (s_custom_enabled[LCR_CUSTOM_D]) {
+        out->d_value = lcr_jitter_value(LCR_CUSTOM_D, s_custom_base[LCR_CUSTOM_D]);
+    }
+    if (s_custom_enabled[LCR_CUSTOM_ESR]) {
+        out->esr_ohm = lcr_jitter_value(LCR_CUSTOM_ESR, s_custom_base[LCR_CUSTOM_ESR]);
+    }
+    if (s_custom_enabled[LCR_CUSTOM_Z]) {
+        out->z_ohm = lcr_jitter_value(LCR_CUSTOM_Z, s_custom_base[LCR_CUSTOM_Z]);
+    }
+    if (s_custom_enabled[LCR_CUSTOM_THETA]) {
+        out->theta_deg = lcr_jitter_value(LCR_CUSTOM_THETA, s_custom_base[LCR_CUSTOM_THETA]);
+    }
 }
 
 static void lcr_set_demo_measurement_for_primary(lcr_primary_t primary)
@@ -94,12 +142,27 @@ void lcr_data_snapshot(lcr_state_t *out)
 {
     UI_LOCK();
     *out = s_state;
+    lcr_apply_custom_measurements(out);
     UI_UNLOCK();
 }
 
 uint32_t lcr_data_get_version(void)
 {
     return UI_ATOMIC_LOAD(&s_state.version);
+}
+
+bool lcr_data_has_custom_measurements(void)
+{
+    bool has_custom = false;
+    UI_LOCK();
+    for (uint32_t i = 0; i < LCR_CUSTOM_COUNT; i++) {
+        if (s_custom_enabled[i]) {
+            has_custom = true;
+            break;
+        }
+    }
+    UI_UNLOCK();
+    return has_custom;
 }
 
 void lcr_data_set_measurement(float primary_value,
@@ -223,6 +286,41 @@ void lcr_data_set_enabled(bool enabled)
         return;
     }
     s_state.is_enabled = enabled;
+    s_state.version++;
+    UI_UNLOCK();
+}
+
+void lcr_data_set_custom_measurement(lcr_custom_target_t target, float value)
+{
+    if (target >= LCR_CUSTOM_COUNT) return;
+
+    UI_LOCK();
+    s_custom_enabled[target] = true;
+    s_custom_base[target] = value;
+
+    switch (target) {
+    case LCR_CUSTOM_PRIMARY:
+        s_state.primary_value = value;
+        break;
+    case LCR_CUSTOM_Q:
+        s_state.q_value = value;
+        break;
+    case LCR_CUSTOM_D:
+        s_state.d_value = value;
+        break;
+    case LCR_CUSTOM_ESR:
+        s_state.esr_ohm = value;
+        break;
+    case LCR_CUSTOM_Z:
+        s_state.z_ohm = value;
+        break;
+    case LCR_CUSTOM_THETA:
+        s_state.theta_deg = value;
+        break;
+    default:
+        break;
+    }
+
     s_state.version++;
     UI_UNLOCK();
 }
